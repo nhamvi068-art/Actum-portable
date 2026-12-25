@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Magpie Gallery — Local web UI with Eagle-like waterfall layout.
+Actum Gallery — Local web UI with Eagle-like waterfall layout.
 FastAPI + vanilla HTML/JS. No JS framework dependencies.
 
 Usage:
@@ -169,7 +169,7 @@ from fastapi.responses import (HTMLResponse, FileResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
-app = FastAPI(title="Magpie Gallery")
+app = FastAPI(title="Actum Gallery")
 _db = None
 _lib_path = None
 _db_lock = threading.Lock()
@@ -2890,7 +2890,7 @@ def show_file(image_id: int):
                 return JSONResponse(
                     {
                         "ok": False,
-                        "detail": "Show file is only available when Magpie is running in a local desktop session. Use Download in cloud or tunnel sessions.",
+                        "detail": "Show file is only available when Actum is running in a local desktop session. Use Download in cloud or tunnel sessions.",
                     },
                     status_code=409,
                 )
@@ -6959,7 +6959,7 @@ def main():
     import time as _time
     _last_import_ts = _time.time()
 
-    parser = argparse.ArgumentParser(description="Magpie Gallery Server")
+    parser = argparse.ArgumentParser(description="Actum Gallery Server")
     parser.add_argument("--lib", default=default_library_dir())
     parser.add_argument("--port", type=int, default=8899)
     parser.add_argument("--host", default="127.0.0.1")
@@ -7046,7 +7046,7 @@ def main():
         _start_watchdog(watch_dir, _db)
         print(f"   Watching: {watch_dir}")
 
-    print(f"🐦 Magpie Gallery: http://{args.host}:{args.port}")
+    print(f"Actum Gallery: http://{args.host}:{args.port}")
     print(f"   Library: {lib_path} ({_db.conn.execute('SELECT COUNT(*) FROM images').fetchone()[0]} images)")
 
     if args.reload:

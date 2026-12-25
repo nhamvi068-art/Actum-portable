@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Magpie Desktop — Lightweight cross-platform desktop wrapper.
-Runs the Magpie Gallery FastAPI server in a background thread and opens a native webview window.
+Actum Desktop — Lightweight cross-platform desktop wrapper.
+Runs the Actum Gallery FastAPI server in a background thread and opens a native webview window.
 """
 
 import sys
@@ -51,8 +51,8 @@ def run_server(host, port):
     uvicorn.run(gallery_module.app, host=host, port=port, log_level="warning")
 
 def main():
-    parser = argparse.ArgumentParser(description="Magpie Desktop Application")
-    parser.add_argument("--lib", default=default_library_dir(), help="Path to Magpie library")
+    parser = argparse.ArgumentParser(description="Actum Desktop Application")
+    parser.add_argument("--lib", default=default_library_dir(), help="Path to Actum library")
     parser.add_argument("--port", type=int, default=None, help="Port to run the internal server on")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind the internal server to")
     args = parser.parse_args()
@@ -76,7 +76,7 @@ def main():
     port = args.port if args.port else find_free_port(8899)
     url = f"http://{args.host}:{port}"
 
-    print("🐦 Starting Magpie Desktop...")
+    print("Starting Actum Desktop...")
     print(f"   Library: {lib_path}")
     print(f"   Internal Server: {url}")
 
@@ -90,7 +90,7 @@ def main():
     # Start the native webview window
     # min_size is set to a reasonable desktop window size
     webview.create_window(
-        "Magpie", 
+        "Actum",
         url, 
         width=1200, 
         height=800,

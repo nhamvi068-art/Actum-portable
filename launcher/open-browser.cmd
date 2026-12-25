@@ -1,6 +1,6 @@
 @echo off
 REM ==========================================================================
-REM  Wait for the Magpie server, then open the browser.
+REM  Wait for the Actum server, then open the browser.
 REM
 REM  This is a separate file because wrapping a for-loop with a pipe and
 REM  escaped brackets inside another batch file needs several layers of

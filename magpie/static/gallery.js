@@ -5217,7 +5217,7 @@ async function toggleSelectAll() {
     } catch(e) {
         const code = (e && e.message) || '';
         showToast(code === '404'
-            ? '全选失败：服务器版本较旧，请重启 Magpie 后再试'
+            ? '全选失败：服务器版本较旧，请重启 Actum 后再试'
             : '全选失败：' + code + '，请重试');
     } finally {
         selectAllLoading = false;

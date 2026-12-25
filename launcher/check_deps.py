@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查 Magpie 的运行时依赖是否齐全。
+"""检查 Actum 的运行时依赖是否齐全。
 
 给 launcher\\setup.ps1 与 launcher\\bootstrap.cmd 的诊断功能用。
 

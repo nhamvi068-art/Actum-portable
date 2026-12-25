@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
-    Magpie 辅助脚本 —— 桌面快捷方式 + 诊断信息。
+    Actum 辅助脚本 —— 桌面快捷方式 + 诊断信息。
 
 .DESCRIPTION
-    这个脚本是可选的。启动器（启动Magpie.bat）本身不依赖它。
+    这个脚本是可选的。启动器（启动Actum.bat）本身不依赖它。
     用来做两件事：
-      1. 在桌面创建一个「Magpie」快捷方式，双击等价于双击启动器
+      1. 在桌面创建一个「Actum」快捷方式，双击等价于双击启动器
       2. 打印诊断信息（Python 路径、依赖状态、图库目录），排障时用
 
 .EXAMPLE
@@ -40,7 +40,7 @@ function Write-Section($text) {
 
 function New-MagpieShortcut {
     $desktop = [Environment]::GetFolderPath('Desktop')
-    $linkPath = Join-Path $desktop 'Magpie.lnk'
+    $linkPath = Join-Path $desktop 'Actum.lnk'
 
     if (-not (Test-Path $LauncherBat)) {
         Write-Host "  [X] 找不到启动器: $LauncherBat" -ForegroundColor Red
@@ -60,7 +60,7 @@ function New-MagpieShortcut {
     } else {
         $link.IconLocation = "$env:SystemRoot\System32\shell32.dll,13"
     }
-    $link.Description      = 'Magpie 本地图片库'
+    $link.Description      = 'Actum 本地图片库'
     $link.Save()
 
     Write-Host "  [OK] 桌面快捷方式已创建: $linkPath" -ForegroundColor Green
@@ -69,12 +69,17 @@ function New-MagpieShortcut {
 
 function Remove-MagpieShortcut {
     $desktop = [Environment]::GetFolderPath('Desktop')
-    $linkPath = Join-Path $desktop 'Magpie.lnk'
+    $linkPath = Join-Path $desktop 'Actum.lnk'
+    $legacyPath = Join-Path $desktop 'Magpie.lnk'
     if (Test-Path $linkPath) {
         Remove-Item $linkPath -Force
         Write-Host "  [OK] 已删除快捷方式: $linkPath" -ForegroundColor Green
     } else {
         Write-Host '  [..] 快捷方式不存在，无需删除'
+    }
+    if (Test-Path $legacyPath) {
+        Remove-Item $legacyPath -Force
+        Write-Host "  [OK] 已删除旧快捷方式: $legacyPath" -ForegroundColor Green
     }
 }
 
@@ -135,7 +140,7 @@ function Get-MagpieDiagnosis {
 
 Write-Host ''
 Write-Host '  ======================================================'
-Write-Host '     Magpie 辅助工具'
+Write-Host '     Actum 辅助工具'
 Write-Host '  ======================================================'
 
 if ($RemoveShortcut) {
@@ -155,7 +160,7 @@ if ($Diagnose) {
     Write-Host ("  解释器       : {0}" -f $(if ($d.Python) { $d.Python } else { '(未就绪)' }))
     Write-Host ("  Python 版本  : {0}" -f $(if ($d.Version) { $d.Version } else { '-' }))
     Write-Host ("  依赖状态     : {0}" -f $(if ($d.DependenciesReady) { 'OK' } else { '缺失: ' + ($d.Missing -join ', ') }))
-    Write-Host ("  Magpie 导入  : {0}" -f $(if ($d.MagpieImportable) { 'OK' } else { '失败' }))
+    Write-Host ("  Actum 导入  : {0}" -f $(if ($d.MagpieImportable) { 'OK' } else { '失败' }))
     Write-Host ("  图库数据库   : {0}" -f $(if ($d.LibraryReady) { '已存在' } else { '未创建' }))
     Write-Host ("  日志文件     : {0}" -f $d.LogFile)
 
@@ -185,9 +190,9 @@ if ($Diagnose) {
     Write-Section '端口状态'
     try {
         $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8899/api/stats' -TimeoutSec 2 -UseBasicParsing
-        Write-Host "  Magpie 正在运行 (HTTP $($r.StatusCode))" -ForegroundColor Green
+        Write-Host "  Actum 正在运行 (HTTP $($r.StatusCode))" -ForegroundColor Green
     } catch {
-        Write-Host '  Magpie 未运行'
+        Write-Host '  Actum 未运行'
     }
     Write-Host ''
     exit 0
@@ -203,5 +208,5 @@ Write-Host ("  依赖状态     : {0}" -f $(if ($d.DependenciesReady) { 'OK' } e
 Write-Host ("  图库目录     : {0}" -f $d.LibraryDir)
 
 Write-Host ''
-Write-Host '  接下来：双击桌面的 Magpie 快捷方式（或直接双击 启动Magpie.bat）'
+Write-Host '  接下来：双击桌面的 Actum 快捷方式（或直接双击 启动Actum.bat）'
 Write-Host ''

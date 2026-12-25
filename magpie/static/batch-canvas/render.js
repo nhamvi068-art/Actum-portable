@@ -435,7 +435,7 @@ window.MagpieBatchCanvasParts.push(
             '<div><b>批量画布暂时连不上后端</b>' +
             '<div class="bc-error-detail">' + esc(State.error) + '</div>' +
             '<div class="bc-error-hint">如果你刚改过代码或刚重启过服务，' +
-            '需要<b>重启 Magpie 服务</b>才能生效 —— 前端资源是新的，' +
+            '需要<b>重启 Actum 服务</b>才能生效 —— 前端资源是新的，' +
             '但后端路由还是旧的。</div></div>' +
             '<button class="bc-btn" id="bcRetry">重试</button>' +
             '</div>';

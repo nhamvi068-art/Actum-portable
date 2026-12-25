@@ -1,4 +1,4 @@
-# Magpie 一键启动器（Windows）
+# Actum 一键启动器（Windows）
 
 > **这份文档现在是「故障排查表」。**
 > 完整的上手流程（安装 → 配置 → 生成第一张图）见
@@ -11,7 +11,7 @@
 
 ## 怎么用
 
-**双击项目根目录的 `启动Magpie.bat`**，就这一件事。
+**双击项目根目录的 `启动Actum.bat`**，就这一件事。
 
 首次运行会自动做这些事：
 
@@ -53,7 +53,7 @@
 powershell -ExecutionPolicy Bypass -File .\launcher\setup.ps1 -Diagnose
 ```
 
-它会打印解释器路径、Python 版本、依赖状态、Magpie 是否能导入、图库目录、
+它会打印解释器路径、Python 版本、依赖状态、Actum 是否能导入、图库目录、
 端口占用状态、日志位置，并附带 `magpie doctor` 的完整三段式结论
 （缺什么 / 怎么修 / 是否阻塞启动）。
 
@@ -62,11 +62,11 @@ powershell -ExecutionPolicy Bypass -File .\launcher\setup.ps1 -Diagnose
 | 双击没反应 / 窗口一闪就没 | Python 没装上，或装依赖失败 | 看 `%LOCALAPPDATA%\MagpieRuntime\bootstrap.log` |
 | 提示「找不到可用的 Python」 | 自动安装（embeddable / winget）都失败了 | 手动装 Python 3.10+：<https://www.python.org/downloads/windows/>，**务必勾选 "Add python.exe to PATH"**，然后重新双击 |
 | `ModuleNotFoundError: No module named 'magpie'` | 在 embeddable Python 上直接跑了 `python -m magpie.xxx` | 走 `launcher\magpie_runner.py`（它把项目根塞进 `sys.path`） |
-| 端口 8899 被占用 | 上一次的服务还在跑，或别的程序占了 | 启动器会先探测 `http://127.0.0.1:8899/api/stats`：服务在跑就直接开浏览器；被别的程序占了就 `启动Magpie.bat 8899 9000` |
+| 端口 8899 被占用 | 上一次的服务还在跑，或别的程序占了 | 启动器会先探测 `http://127.0.0.1:8899/api/stats`：服务在跑就直接开浏览器；被别的程序占了就 `启动Actum.bat 8899 9000` |
 | 依赖下载很慢 / 中途失败 | 网络问题 | `set MAGPIE_PIP_INDEX=https://mirrors.aliyun.com/pypi/simple` 后重试 |
 | 仓库自带的 `.venv` 坏了 | 指向了已卸载的 Python | 不用管 —— 启动器会校验 `.venv\Scripts\python.exe` 能不能跑，跑不通就忽略它另找 |
 | 想强制重装依赖 | —— | `launcher\bootstrap.cmd --force` |
-| 图库目录不可写 | 目录权限 | 换一个可写目录：`启动Magpie.bat 8899 D:\MyPictures\Magpie` |
+| 图库目录不可写 | 目录权限 | 换一个可写目录：`启动Actum.bat 8899 D:\MyPictures\Actum` |
 | API 密钥没有跟着迁移 | 密钥存在图库库里，不在项目目录里 | 新机器上重新填一次（向导或设置面板都行） |
 | 服务起来了但生不出图 | 上游不通 / Key 无效 | 设置面板 → 渠道 → 测速；或者看工作区的「诊断」tab |
 
@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File .\launcher\setup.ps1 -Diagnose
 powershell -ExecutionPolicy Bypass -File .\launcher\setup.ps1
 ```
 
-会创建一个名为 **Magpie** 的桌面快捷方式，双击等价于双击启动器。
+会创建一个名为 **Actum** 的桌面快捷方式，双击等价于双击启动器。
 
 删除快捷方式：
 
@@ -92,7 +92,7 @@ powershell -ExecutionPolicy Bypass -File .\launcher\setup.ps1 -RemoveShortcut
 
 | 文件 | 作用 |
 |---|---|
-| `启动Magpie.bat`（项目根） | 薄壳入口，转调 `launcher\start.bat` |
+| `启动Actum.bat`（项目根） | 薄壳入口，转调 `launcher\start.bat` |
 | `launcher\start.bat` | 主入口。准备环境 → 启动服务 → 自动开浏览器 |
 | `launcher\bootstrap.cmd` | 环境准备（幂等）。找/装 Python、装依赖、初始化图库 |
 | `launcher\open-browser.cmd` | 等服务就绪后打开浏览器 |

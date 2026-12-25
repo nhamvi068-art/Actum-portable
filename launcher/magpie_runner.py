@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Magpie 启动器内部的 Python 引导脚本。
+"""Actum 启动器内部的 Python 引导脚本。
 
 **为什么需要这个文件**
 
-Magpie 的静态资源（templates/ 和 static/）用 ``Path(__file__)`` 相对定位，
+Actum 的静态资源（templates/ 和 static/）用 ``Path(__file__)`` 相对定位，
 所以 ``magpie`` 包必须在 ``sys.path`` 上，服务才能跑起来。
 
 对普通 Python 来说这不是问题：``PYTHONPATH`` 环境变量 + ``python -m`` 都会

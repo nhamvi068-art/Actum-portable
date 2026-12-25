@@ -1,25 +1,19 @@
-<div align="center">
-  <img src="assets/iconwords.svg" alt="Magpie Logo" width="400" />
-</div>
-
-# Magpie 🐦 一键启动包
+# Actum 一键启动包
 
 面向 AI 智能体和编辑助手的开源 MCP 图片管理器，做 Windows 一键便携版。
 
 像喜鹊一样收藏、打标、评分和搜索图片。
 
-🌐 官方网站：[https://www.magpie.pet](https://www.magpie.pet)
-
 <div align="center">
-  <img src="assets/ui_preview.png" alt="Magpie Web Gallery UI" />
+  <img src="assets/actum_ui.png" alt="Actum 界面预览" width="900" />
 </div>
 
-当前版本：见根目录 [`version.txt`](version.txt)。下载最新版请到 [Releases](https://github.com/nhamvi068-art/Magpie-portable/releases)。
+当前版本：见根目录 [`version.txt`](version.txt)。下载最新版请到 [Releases](https://github.com/nhamvi068-art/Actum-portable/releases)。
 
 ## 三步开始使用
 
-1. 在 [Releases 页面](https://github.com/nhamvi068-art/Magpie-portable/releases) 下载最新版 `Magpie-portable-vX.Y.Z.zip`，解压到任意文件夹；
-2. 双击 `启动Magpie.bat`；
+1. 在 [Releases 页面](https://github.com/nhamvi068-art/Actum-portable/releases) 下载最新版 `Actum-portable-vX.Y.Z.zip`，解压到任意文件夹；
+2. 双击 `启动Actum.bat`；
 3. 浏览器会自动打开 <http://127.0.0.1:8899/>，开始使用。
 
 首次运行会自动准备 Python 运行环境、安装依赖、创建图库并启动本地服务，约需 1～2 分钟；之后再次双击通常 3 秒内即可打开。**关闭黑色命令行窗口即停止服务。**
@@ -34,15 +28,15 @@
 - **颜色搜索**：按主色调查找图片；
 - **SVG 一等公民**：保留原始文件名，用浏览器原生预览；
 - **文件夹管理**：把图片整理成合集；
-- **Codex 生图捕获**：把 `gpt-image-2` 生成结果存入 Magpie，并用稳定的 `[#id]` 引用再次提及。
+- **Codex 生图捕获**：把 `gpt-image-2` 生成结果存入 Actum，并用稳定的 `[#id]` 引用再次提及。
 
 ## 包里有什么
 
 | 路径 | 说明 |
 |---|---|
-| `启动Magpie.bat` | 双击入口（只转发到 `launcher\start.bat`） |
+| `启动Actum.bat` | 双击入口（只转发到 `launcher\start.bat`） |
 | `launcher\` | 一键启动器：找/下载 Python、装依赖、起服务、开浏览器、检查更新 |
-| `magpie\` | Magpie 本体（Python 包，含页面模板、前端静态资源、内置技能、聊天模块等） |
+| `magpie\` | Actum 本体（Python 包，含页面模板、前端静态资源、内置技能、聊天模块等） |
 | `assets\` | 图标与界面预览图 |
 | `requirements.txt` | Python 依赖清单 |
 | `version.txt` | 当前便携包版本号（唯一来源，发新版改这一行） |
@@ -59,7 +53,7 @@
 | `%LOCALAPPDATA%\MagpieRuntime\` | Python 运行环境、依赖包、启动日志 |
 | `%LOCALAPPDATA%\Magpie\` | 图库（图片、`library.db`、API 密钥、聊天记录、设置） |
 
-因此这一版包**不带你的图片和 API 密钥**，在新电脑上图库是空的，API 密钥需要重新填写。以后想搬老图库，把旧电脑的 `%LOCALAPPDATA%\Magpie` 整个目录拷过去覆盖即可。想彻底卸载：删除本文件夹，再删除上面两个用户目录。
+> 为兼容已有用户，本版内部仍沿用旧目录名 `Magpie` / `MagpieRuntime`，升级时不会丢失原有图库和密钥。这一版包**不带你的图片和 API 密钥**，在新电脑上图库是空的，API 密钥需要重新填写。以后想搬老图库，把旧电脑的 `%LOCALAPPDATA%\Magpie` 整个目录拷过去覆盖即可。想彻底卸载：删除本文件夹，再删除上面两个用户目录。
 
 ## 检查更新
 
@@ -87,9 +81,9 @@
 powershell -ExecutionPolicy Bypass -File .\launcher\setup.ps1 -Diagnose
 ```
 
-它会打印解释器路径、Python 版本、依赖状态、图库目录、端口占用与 Magpie 自检结论。常见问题（双击没反应、找不到 Python、端口被占用、依赖下载慢等）的处理办法见 [`launcher/README.md`](launcher/README.md)。
+它会打印解释器路径、Python 版本、依赖状态、图库目录、端口占用与 Actum 自检结论。常见问题（双击没反应、找不到 Python、端口被占用、依赖下载慢等）的处理办法见 [`launcher/README.md`](launcher/README.md)。
 
-可选：在桌面创建快捷方式 `Magpie`：
+可选：在桌面创建快捷方式 `Actum`：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\launcher\setup.ps1

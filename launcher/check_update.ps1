@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Check whether a newer Magpie portable release is available on GitHub.
+    Check whether a newer Actum portable release is available on GitHub.
 
 .DESCRIPTION
     Pure-ASCII script on purpose: all user-facing Chinese text goes through
@@ -41,7 +41,7 @@ $OffMarker   = Join-Path $RuntimeDir 'no-update-check'
 # Fallback repository, used when the package has no .git remote (the normal
 # case for a downloaded zip). Kept in sync with the repo created for the
 # portable package; overridable by the git remote when one exists.
-$FallbackRepo = 'nhamvi068-art/Magpie-portable'
+$FallbackRepo = 'nhamvi068-art/Actum-portable'
 
 function Say([string]$Key, [string[]]$Values) {
     try {
@@ -99,7 +99,7 @@ function Save-Stamp {
 function Invoke-ReleaseCheck {
     $repo = Get-PackageRepo
     $uri = "https://api.github.com/repos/$repo/releases/latest"
-    $headers = @{ 'User-Agent' = 'Magpie-Launcher'; 'Accept' = 'application/vnd.github+json' }
+    $headers = @{ 'User-Agent' = 'Actum-Launcher'; 'Accept' = 'application/vnd.github+json' }
     $resp = Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 5 -ErrorAction Stop
     return $resp
 }

@@ -1,6 +1,6 @@
 @echo off
 REM ==========================================================================
-REM  Magpie one-click launcher (Windows)
+REM  Actum one-click launcher (Windows)
 REM
 REM  Double-click this file and it will:
 REM    1. prepare the Python runtime, dependencies and library directory
@@ -41,7 +41,7 @@ call :say launcher.banner3 "%PORT%"
 call :say launcher.banner4
 
 REM ==========================================================================
-REM  0. Is Magpie already running? Then just open the browser.
+REM  0. Is Actum already running? Then just open the browser.
 REM ==========================================================================
 call :is_magpie_running
 if "%MAGPIE_UP%"=="1" (
@@ -122,7 +122,7 @@ call :say launcher.service_hint
 call :say launcher.dash
 echo.
 
-REM Magpie locates its static assets relative to Path(__file__), so the
+REM Actum locates its static assets relative to Path(__file__), so the
 REM project root must be on sys.path. launcher\magpie_runner.py injects
 REM it - that works for a normal Python AND for embeddable Python
 REM (which ignores both PYTHONPATH and the working directory).
@@ -136,7 +136,7 @@ set "PYTHONDONTWRITEBYTECODE=1"
 
 REM A separate process waits for the server and opens the browser.
 REM Starting it detached means closing this window does not kill it.
-start "Magpie Browser Opener" /min cmd /c ""%LAUNCHER_DIR%open-browser.cmd" %PORT%"
+start "Actum Browser Opener" /min cmd /c ""%LAUNCHER_DIR%open-browser.cmd" %PORT%"
 
 "%PYTHON%" "%RUNNER%" magpie.gallery --lib "%LIB_DIR%" --port %PORT% --host %HOST%
 
@@ -202,7 +202,7 @@ REM  :is_magpie_running - probe /api/stats, sets MAGPIE_UP=1/0
 REM
 REM  The response body is checked, not just the status code: curl against
 REM  a socket that is not an HTTP server can report "200" even though the
-REM  reply is not a valid Magpie answer. The body must contain the
+REM  reply is not a valid Actum answer. The body must contain the
 REM  "total" field that /api/stats always returns.
 REM ==========================================================================
 :is_magpie_running
@@ -219,7 +219,7 @@ del /q "%MAGPIE_BODY%" >nul 2>&1
 exit /b 0
 
 REM ==========================================================================
-REM  :is_port_taken - the port is busy but Magpie is not on it
+REM  :is_port_taken - the port is busy but Actum is not on it
 REM
 REM  Uses netstat instead of a PowerShell TcpClient probe: PowerShell
 REM  chokes on the "nul" redirect (it wants a real file), and netstat is
@@ -234,7 +234,7 @@ if "%PORT_TAKEN%"=="0" (
     netstat -ano -p tcp 2>nul | findstr /r /c:":%PORT% .*LISTENING" >nul 2>&1
     if not errorlevel 1 (
         REM A 0.0.0.0 listener is a conflict too, but only report it when
-        REM it is not one of our own Magpie instances (already handled by
+        REM it is not one of our own Actum instances (already handled by
         REM the /api/stats probe above).
         set "PORT_TAKEN=1"
     )

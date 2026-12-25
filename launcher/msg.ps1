@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Magpie 启动器的中文提示文本。
+    Actum 启动器的中文提示文本。
 
 .DESCRIPTION
     **为什么中文放在这里，而不是 .bat 里**
@@ -43,7 +43,7 @@ $ErrorActionPreference = 'Stop'
 $MESSAGES = @{
     # ── bootstrap ──────────────────────────────────────────────────────
     'bootstrap.title'          = '===================================================='
-    'bootstrap.title2'         = '  Magpie 环境准备'
+    'bootstrap.title2'         = '  Actum 环境准备'
     'bootstrap.ok_system_python'= '  [OK] 系统 Python: {0}'
     'bootstrap.ok_venv'        = '  [OK] 独立运行环境: {0}'
     'bootstrap.ok_embed'       = '  [OK] embeddable Python 就绪: {0}'
@@ -94,23 +94,23 @@ $MESSAGES = @{
 
     # ── launcher ───────────────────────────────────────────────────────
     'launcher.banner1'         = '  ======================================================'
-    'launcher.banner2'         = '     Magpie  ·  本地图片库'
+    'launcher.banner2'         = '     Actum  ·  本地图片库'
     'launcher.banner3'         = '     http://127.0.0.1:{0}/'
     'launcher.banner4'         = '  ======================================================'
     'launcher.step_prep'        = '  [1/3] 准备运行环境 ...'
-    'launcher.step_start'       = '  [2/3] 启动 Magpie 服务 ...'
+    'launcher.step_start'       = '  [2/3] 启动 Actum 服务 ...'
     'launcher.prep_failed'      = '  [X] 环境准备失败，请看上面的提示。'
     'launcher.no_python'        = '  [X] 找不到 Python 解释器路径: {0}'
-    'launcher.port_conflict'    = '  [X] 端口 {0} 已被别的程序占用，但那个不是 Magpie。'
+    'launcher.port_conflict'    = '  [X] 端口 {0} 已被别的程序占用，但那个不是 Actum。'
     'launcher.port_tip'         = '      请关掉占用该端口的程序再试。或者用别的端口启动：'
-    'launcher.port_tip2'        = '      启动Magpie.bat {0} 9000'
-    'launcher.already_running'  = '  Magpie 已经在运行了，直接打开浏览器 ...'
+    'launcher.port_tip2'        = '      启动Actum.bat {0} 9000'
+    'launcher.already_running'  = '  Actum 已经在运行了，直接打开浏览器 ...'
     'launcher.close_hint'       = '  [提示] 这个窗口可以关掉，服务在后台继续运行。'
     'launcher.info_url'         = '    URL      : {0}'
     'launcher.info_lib'         = '    图库     : {0}'
     'launcher.info_python'      = '    解释器   : {0}'
     'launcher.service_hint'     = '    服务在这个窗口里运行。关掉窗口 = 停止服务。'
-    'launcher.stopped'          = '  Magpie 服务已停止。'
+    'launcher.stopped'          = '  Actum 服务已停止。'
     'launcher.dash'             = '  ---------------------------------------------------------------'
 
     # ── update ───────────────────────────────────────────────────────
