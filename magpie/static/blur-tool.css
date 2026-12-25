@@ -1,0 +1,613 @@
+/* ══════════════════════════════════════════════════════════════════════
+   预览模糊工具组 (blur-tool.css)
+
+   右侧栏里的「工具组」：一排工具按钮 + 一张设置卡片。配色全部取自
+   gallery.css 里的项目变量，所以深浅色都不用另外适配。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 工具组外框 ─────────────────────────────────────────────────── */
+
+.lb-tool {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.lb-tool__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.lb-tool__title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text);
+}
+
+.lb-tool__badge {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--surface);
+}
+
+.lb-tool__sub {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+/* ── 工具下拉 ───────────────────────────────────────────────────── */
+
+.lb-tool__picker {
+    position: relative;
+}
+
+/* 预留槽位、工具矩阵都去掉了，工具只在下拉里选。 */
+
+.lb-tool__item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font-size: 11px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background .14s ease;
+}
+
+.lightbox .lb-tool__item:hover {
+    background: rgba(255,255,255,.12);
+}
+
+.lightbox .lb-tool__entry:hover {
+    background: rgba(255,255,255,.16);
+}
+
+.lb-tool__item-icon {
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+}
+
+.lb-tool__item-icon svg {
+    width: 15px;
+    height: 15px;
+}
+
+.lb-tool__item-text {
+    flex: 1;
+}
+
+.lb-tool__item-check {
+    font-size: 11px;
+    color: var(--accent);
+    opacity: 0;
+}
+
+.lb-tool__item.is-active {
+    font-weight: 600;
+}
+
+.lb-tool__item.is-active .lb-tool__item-icon {
+    color: var(--accent);
+}
+
+.lb-tool__item.is-active .lb-tool__item-check {
+    opacity: 1;
+}
+
+/* 展开的下拉菜单 */
+.lb-tool__menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-pop, 0 12px 32px rgba(0, 0, 0, .14));
+}
+
+.lb-tool__menu[hidden] {
+    display: none;
+}
+
+/* ── 工具下拉按钮 ──────────────────────────────────────────────── */
+
+.lb-tool__entry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: background .14s ease, border-color .14s ease;
+}
+
+.lb-tool__entry:hover {
+    background: var(--surface-pill);
+}
+
+.lb-tool__entry-icon {
+    display: flex;
+    align-items: center;
+}
+
+.lb-tool__entry-icon svg {
+    width: 16px;
+    height: 16px;
+}
+
+.lb-tool__entry-text {
+    flex: 1;
+    text-align: left;
+}
+
+.lb-tool__entry-arrow {
+    font-size: 11px;
+    color: var(--muted);
+    transition: transform .16s ease;
+}
+
+/* 面板已展开 —— 下拉按钮上显示当前工具 */
+.lb-tool__entry.is-open {
+    background: var(--surface);
+    border-color: var(--border);
+}
+
+.lb-tool__entry.is-open .lb-tool__entry-icon {
+    color: var(--accent);
+}
+
+/* 下拉菜单正在展开 */
+.lb-tool__entry.is-menu-open {
+    background: var(--surface);
+}
+
+.lb-tool__entry.is-menu-open .lb-tool__entry-arrow {
+    transform: rotate(180deg);
+}
+
+/* ── 工具下的笔刷模式（二级） ───────────────────────────────────── */
+
+.lb-tool__modes {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+}
+
+.lb-tool__mode {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 7px 6px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+
+.lb-tool__mode svg {
+    width: 14px;
+    height: 14px;
+}
+
+.lb-tool__mode:hover:not(.is-active) {
+    color: var(--text);
+    border-color: var(--border);
+}
+
+.lb-tool__mode.is-active {
+    background: var(--accent);
+    color: var(--surface);
+}
+
+/* ── 设置面板 ───────────────────────────────────────────────────── */
+
+.lb-tool__panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.lb-tool__panel[hidden] {
+    display: none;
+}
+
+.lb-tool__note {
+    font-size: 10px;
+    line-height: 1.5;
+    color: var(--subtle);
+    padding: 0 2px;
+}
+
+/* ── 导出区（常驻在工具组末尾，面板收起时也能用） ─────────────── */
+
+.lb-tool__export {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.lb-tool__btn-wide {
+    width: 100%;
+    justify-content: center;
+}
+
+.lb-tool__card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.lb-tool__row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+}
+
+.lb-tool__row-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+}
+
+.lb-tool__label {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.lb-tool__label.sm {
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.lightbox .lb-tool__pill {
+    color: #6ee7b7;
+    background: rgba(16,185,129,.16);
+    border: 1px solid rgba(52,211,153,.3);
+}
+
+.lb-tool__value {
+    margin-left: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--surface-soft);
+    border-radius: 5px;
+    padding: 2px 6px;
+}
+
+.lb-tool__value.sm {
+    font-size: 10px;
+}
+
+.lb-tool__hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10px;
+    color: var(--subtle);
+}
+
+.lb-tool__hint-inline {
+    margin-left: auto;
+    font-size: 10px;
+    color: var(--subtle);
+}
+
+.lb-tool__grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+}
+
+.lb-tool__grid2 > div {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+/* ── 滑杆 ───────────────────────────────────────────────────────── */
+
+.lb-tool__slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--seg-track);
+    outline: none;
+    cursor: pointer;
+}
+
+.lb-tool__slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    cursor: pointer;
+    transition: transform .12s ease;
+}
+
+.lb-tool__slider::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
+}
+
+.lb-tool__slider::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+    cursor: pointer;
+}
+
+/* ── 复选框 / 提示 ──────────────────────────────────────────────── */
+
+.lb-tool__check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.lb-tool__check:hover {
+    color: var(--text);
+}
+
+.lb-tool__check input {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.lightbox .lb-tool__status {
+    color: #6ee7b7;
+}
+
+.lightbox .lb-tool__status.is-erase {
+    color: var(--accent);
+}
+
+/* ── 按钮 ───────────────────────────────────────────────────────── */
+
+.lb-tool__actions {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.lb-tool__actions2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.lb-tool__btn-sm {
+    padding: 6px 4px;
+    font-size: 11px;
+    font-family: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background .14s ease;
+}
+
+.lightbox .lb-tool__btn-sm:hover:not(:disabled) {
+    background: rgba(255,255,255,.12);
+}
+
+.lb-tool__btn-sm:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.lb-tool__btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 8px;
+    font-size: 11px;
+    font-family: inherit;
+    font-weight: 500;
+    color: var(--surface);
+    background: var(--accent);
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: opacity .14s ease;
+}
+
+.lb-tool__btn-primary:hover:not(:disabled) {
+    opacity: .86;
+}
+
+.lb-tool__btn-primary:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.lb-tool__btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 8px;
+    font-size: 11px;
+    font-family: inherit;
+    color: var(--text);
+    background: var(--surface-pill);
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background .14s ease;
+}
+
+.lb-tool__btn-ghost:hover {
+    background: var(--border);
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   左侧大图上的画布层
+   ══════════════════════════════════════════════════════════════════ */
+
+.lb-stage {
+    position: relative;
+    display: inline-flex;
+    line-height: 0;
+    max-width: 100%;
+    max-height: 90vh;
+}
+
+/* Layer workbench mounted into the stage: the stage must take the
+   full width of the image area, otherwise it shrink-wraps to the
+   layer list (188px) and the canvas collapses between the list items.
+   This two-class rule wins over the single-class rules above and in
+   gallery.css regardless of load order. */
+.lb-stage.lp-host {
+    display: block;
+    width: 100%;
+}
+
+/* 状态胶囊挂在图片区（不是图片本身）顶部居中 */
+.lb-image-wrap {
+    position: relative;
+}
+
+.lb-blur-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 18px;
+    cursor: none;
+    touch-action: none;
+}
+
+.lb-blur-canvas[hidden] {
+    display: none;
+}
+
+.lb-blur-canvas.is-erase {
+    cursor: none;
+}
+
+/* 图片区顶部的状态胶囊 */
+.lb-blur-status {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 9999px;
+    font-size: 11px;
+    color: #fff;
+    background: rgba(17, 17, 19, 0.86);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: var(--shadow-float);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.lb-blur-status[hidden] {
+    display: none;
+}
+
+.lb-blur-status__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #34d399;
+    animation: lb-blur-pulse 2s ease-in-out infinite;
+}
+
+@keyframes lb-blur-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .45; }
+}
+
+/* 笔刷光标：跟随鼠标的圆环 */
+.lb-blur-cursor {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 400;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.92);
+    box-shadow: 0 0 0 1px rgba(17, 17, 19, 0.55), inset 0 0 8px rgba(255, 255, 255, 0.25);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    transition: width .06s ease, height .06s ease;
+}
+
+.lb-blur-cursor__inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+}

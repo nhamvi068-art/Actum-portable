@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="asset-signature" content="&lt;(•  )@HarrisonCUI-2026">
+<meta name="app-version" content="{{APP_VERSION}}">
+<title>Magpie Gallery</title>
+<link rel="icon" type="image/svg+xml" href="/static/iconpure.svg?v={{ASSET_VERSION}}">
+<link rel="stylesheet" href="/static/gallery.css?v={{ASSET_VERSION}}">
+<link rel="stylesheet" href="/static/winbox.min.css?v={{ASSET_VERSION}}">
+<link rel="stylesheet" href="/static/api-config.css?v={{ASSET_VERSION}}">
+<!-- The blur brush that lives in the picture preview's sidebar. It
+     styles the tool group and the canvas overlay on top of the image. -->
+<link rel="stylesheet" href="/static/blur-tool.css?v={{ASSET_VERSION}}">
+<link rel="stylesheet" href="/static/cropper.min.css?v={{ASSET_VERSION}}">
+<link rel="stylesheet" href="/static/crop-tool.css?v={{ASSET_VERSION}}">
+<!-- The batch generation canvas (批量生图画布). -->
+<link rel="stylesheet" href="/static/batch-canvas.css?v={{ASSET_VERSION}}">
+<!-- The task diagnostics panel (任务诊断). -->
+<link rel="stylesheet" href="/static/task-diagnostics.css?v={{ASSET_VERSION}}">
+<link rel="stylesheet" href="/static/style-library.css?v={{ASSET_VERSION}}">
+<link rel="stylesheet" href="/static/gallery-picker.css?v={{ASSET_VERSION}}">
+<!-- The first-run setup wizard (首次启动的最小 API 配置向导). -->
+<link rel="stylesheet" href="/static/setup-wizard.css?v={{ASSET_VERSION}}">
+</head>
+<body>
+<!-- ===================== WORKSPACE ISLAND (LEFT) ===================== -->
+<aside class="ws-sidebar" id="wsSidebar" aria-label="工作区">
+    <div class="ws-island">
+        <div class="ws-header">
+            <div class="ws-brand">
+                <img class="ws-brand-logo" src="/static/opentu-logo.png?v={{ASSET_VERSION}}" alt="Magpie">
+                <div class="ws-brand-sub">工作区 · 项目、提示词与队列</div>
+            </div>
+            <div class="ws-header-actions">
+                <button class="ws-icon-btn" title="设置 (⌘,)" onclick="openApiConfigModal()">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                        <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                </button>
+                <button class="ws-icon-btn" id="wsCollapseBtn" title="收起工作区 (⌘B)" onclick="toggleWorkspaceSidebar()">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M15 19l-7-7 7-7"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="ws-tabs">
+            <div class="ws-tabs-inner">
+                <button class="ws-tab active" data-tab="projects" onclick="switchWorkspaceTab('projects')">项目</button>
+                <button class="ws-tab" data-tab="styles" onclick="switchWorkspaceTab('styles')">风格库</button>
+                <button class="ws-tab" data-tab="workflows" onclick="switchWorkspaceTab('workflows')">提示词</button>
+                <button class="ws-tab" data-tab="queue" onclick="switchWorkspaceTab('queue')"><span>队列</span><span class="ws-tab-badge" id="wsQueueBadge" style="display:none">0</span></button>
+                <button class="ws-tab" data-tab="diagnostics" onclick="switchWorkspaceTab('diagnostics')">诊断</button>
+            </div>
+        </div>
+
+        <div class="ws-body">
+            <div class="ws-panel" data-panel="projects">
+                <div class="ws-projects-bar">
+                    <button class="ws-btn-primary" onclick="openNewProjectModal()">
+                        <span class="ws-btn-primary-icon">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m8-8H4"/></svg>
+                        </span>
+                        <span>新建项目</span>
+                    </button>
+                    <div class="ws-search-wrap">
+                        <svg class="ws-search-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="7"/>
+                            <path d="m21 21-4.3-4.3"/>
+                        </svg>
+                        <input class="ws-search-input" id="wsProjectSearch" type="text" placeholder="搜索项目..." oninput="renderWorkspaceProjects()">
+                    </div>
+                </div>
+                <div class="ws-project-list" id="wsProjectList"></div>
+            </div>
+            <div class="ws-panel hidden" data-panel="styles" id="wsStylesPanel">
+                <!-- The style library — filled in by style-library.js. -->
+            </div>
+            <div class="ws-panel hidden" data-panel="workflows" id="wsPromptsPanel">
+                <!-- The prompt library — filled in by prompt-presets.js. -->
+            </div>
+            <div class="ws-panel hidden" data-panel="queue">
+                <div class="tq-panel" id="tqPanel">
+                    <div class="tq-tabs" id="tqTabs"></div>
+                    <div class="tq-filters" id="tqFilters"></div>
+                    <div class="tq-batch" id="tqBatchActions"></div>
+                    <div class="tq-list" id="tqList"></div>
+                </div>
+            </div>
+            <div class="ws-panel hidden" data-panel="diagnostics">
+                <!-- The task diagnostics — filled in by task-diagnostics.js.
+                     It answers 「为什么慢、为什么失败」, which the queue
+                     panel (「现在有什么任务」) does not. -->
+                <div class="td-panel" id="tdPanel"></div>
+            </div>
+        </div>
+
+        <div class="ws-status-bar">
+            <div class="ws-status-left">
+                <span class="ws-status-dot"></span>
+                <span class="ws-status-label">Magpie Library</span>
+                <span class="ws-status-count" id="wsStatusCount"></span>
+            </div>
+            <button class="ws-status-btn" onclick="openApiConfigModal()">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                    <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+                <span>设置</span>
+                <span class="ws-shortcut">⌘,</span>
+            </button>
+        </div>
+    </div>
+</aside>
+
+<!-- ===================== APP MAIN (RIGHT) ===================== -->
+<main class="app-main" id="appMain">
+
+    <!-- Top bar — Row 1 -->
+    <header class="header">
+        <div class="topbar">
+            <div class="topbar-lead">
+                <button class="ws-expand-pill hidden" id="wsExpandBtn" title="展开工作区 (⌘B)" onclick="toggleWorkspaceSidebar()">
+                    <img class="ws-expand-logo-img" src="/static/opentu-logo.png?v={{ASSET_VERSION}}" alt="Magpie">
+                    <span class="ws-expand-divider">|</span>
+                    <span class="ws-expand-label">展开工作区</span>
+                    <svg class="ws-expand-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
+                <div class="brand">
+                    <div class="brand-name">
+                        <span class="crumbs-text" id="crumb-title">所有图片</span>
+                        <span class="brand-count"><span id="total-count">0</span> 张图片</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="search-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="7"/>
+                    <path d="m21 21-4.3-4.3"/>
+                </svg>
+                <input class="search-box" id="search" placeholder="搜索文件名、备注、标签或 #颜色..." oninput="debounceSearch()">
+                <button id="clearSearchBtn" class="hidden" onclick="clearGallerySearch()" title="清除搜索">✕</button>
+            </div>
+
+            <!-- Right-aligned cluster: filter group + actions -->
+            <div class="topbar-right">
+                <!-- 视图切换：图库 / 批量画布 -->
+                <div class="view-switch" id="viewSwitch">
+                    <button class="view-btn active" data-view="grid" onclick="setGalleryView('grid')">图库</button>
+                    <button class="view-btn" data-view="batch" onclick="setGalleryView('batch')">批量画布</button>
+                </div>
+                <div class="top-filter-group">
+                    <div class="subbar-toggle" id="subbar-toggle">
+                        <button class="view-btn" id="subbar-btn-tags" data-sub="tags" onclick="toggleSubbar('tags')">标签</button>
+                        <button class="view-btn" id="subbar-btn-rating" data-sub="rating" onclick="toggleSubbar('rating')">评分</button>
+                        <button class="view-btn" id="subbar-btn-select" data-sub="select" onclick="openSelectSubbar()">选择</button>
+                    </div>
+
+                    <span class="control-divider"></span>
+
+                    <div class="filter-icon-row">
+                        <div class="format-filter" id="format-filter">
+                            <button class="format-trigger" onclick="toggleFormatFilterMenu()" title="按格式筛选">FMT</button>
+                            <div class="format-options" id="format-options"></div>
+                        </div>
+                        <div class="color-filter" id="color-filter">
+                            <button class="color-trigger" onclick="toggleColorFilterMenu(event)" title="按颜色筛选">
+                                <span class="color-wheel" id="color-wheel"></span>
+                            </button>
+                            <div class="color-options" id="color-options">
+                                <span class="color-value" id="color-value">全部颜色</span>
+                            </div>
+                        </div>
+                        <!-- Chat drawer trigger — sits next to the colour filter.
+                             The orb inside is a live canvas scene (aurora-orb.js);
+                             gallery-chat.js mounts it and drives its speed. -->
+                        <button class="chat-trigger" id="chat-trigger" title="AI 图库助手" aria-label="AI 图库助手">
+                            <canvas class="chat-trigger__orb" id="chat-trigger-orb" width="28" height="28" aria-hidden="true"></canvas>
+                            <span class="chat-trigger__dot" aria-hidden="true"></span>
+                        </button>
+                        <!-- The task bubbles — they pop up next to the assistant's
+                             icon when a task fails or finishes (task-notifier.js). -->
+                        <div class="chat-alerts" id="chatAlerts" aria-live="polite"></div>
+                    </div>
+                </div>
+
+                <div class="top-actions">
+                    <a href="https://github.com/HarrisonCUI/Magpie/releases" target="_blank" class="icon-btn update-btn" id="update-btn" style="display: none; position: relative;" title="有可用更新">
+                        <span class="red-dot"></span>
+                        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Expandable sub-bar: Tags row -->
+        <div class="subbar" id="subbar-tags">
+            <span class="subbar-label">标签：</span>
+            <div class="filter-bar" id="filter-bar"></div>
+        </div>
+        <!-- Expandable sub-bar: Rating row -->
+        <div class="subbar" id="subbar-rating">
+            <span class="subbar-label">评分：</span>
+            <div class="filter-bar" id="rating-bar"></div>
+        </div>
+        <!-- Expandable sub-bar: Select row (batch actions) -->
+        <div class="subbar" id="subbar-select">
+            <span class="subbar-label">选择：</span>
+            <div class="filter-bar select-bar" id="top-action-bar">
+                <button type="button" class="chip chip-toggle" id="select-mode-btn" onclick="toggleSelectMode()">进入选择模式</button>
+                <button type="button" class="chip" id="select-all-btn" onclick="toggleSelectAll()">全选</button>
+                <span class="chip chip-count" id="selected-count">已选择 0 项</span>
+                <button type="button" class="chip" data-batch onclick="copySelectedRefs()">复制引用</button>
+                <button type="button" class="chip" data-batch onclick="referenceSelectedToChat()">引用到对话</button>
+                <button type="button" class="chip" data-batch onclick="copySelectedImages()">复制图片</button>
+                <button type="button" class="chip" data-batch onclick="rateSelectedImages()">评分</button>
+                <button type="button" class="chip" data-batch onclick="moveSelectedImages()">移动到文件夹</button>
+                <button type="button" class="chip chip-danger" data-batch onclick="showSelectedDeleteConfirm()">删除</button>
+                <button type="button" class="chip chip-muted" data-batch onclick="clearSelection()">清除</button>
+            </div>
+        </div>
+
+        <!-- Status line + batch actions (ACTUM-style last row) -->
+        <div class="stats-row">
+            <div class="stats-left">
+                <div class="stats" id="stats-bar"></div>
+                <span class="stats-sep">·</span>
+                <div class="stats-scope" id="stats-scope"></div>
+            </div>
+            <div class="stats-right">
+                <span class="stats-hint">拖拽图片到此处即可导入</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Masonry image grid -->
+    <section class="grid" id="grid"></section>
+    <!-- Folder grid -->
+    <section class="folder-grid" id="folder-grid"></section>
+    <!-- 批量生图画布（batch-canvas.js 填充） -->
+    <section class="batch-canvas" id="batchCanvas" style="display:none;"></section>
+
+    <!-- Side panel (folder / tag manager) -->
+    <aside class="side-panel" id="folder-panel"></aside>
+
+    <div id="spinner" class="spinner" style="display:none;"></div>
+
+    <!-- ===================== AI INPUT BAR (ported from OpenTu 1.1.29) =====================
+         The composer hides itself while the fullscreen picture preview is
+         open — gallery.js toggles .ai-input-bar--hidden on #aibBar, so the
+         picture can be looked at without the composer in the way. -->
+    <div class="ai-input-bar" id="aibBar"></div>
+
+    <!-- ===================== LIGHTBOX (Google-Flow style, light theme) =====================
+         Structure follows the Flow lightbox prototype, restyled light:
+
+           .lb-topbar     back · title · info      ♥ 引用 下载 删除 生成信息 [完成]
+           .lb-main
+             .lb-viewport
+               .lb-stage-anchor
+                 .lb-frame        the picture + blur canvas + edit canvas
+                   .lb-edit-overlay  Flow object editing (bbox, trail,
+                                     hotspots, dock with its four tabs)
+             #lb-bottom-default / #lb-bottom-edit / #lb-bottom-blur / #lb-bottom-layers   bottom tool bars
+           #lb-info-rail       the generation rail on the right: thumbnail
+                               cards with the prompt underneath, anchored
+                               to the bottom like the Flow reference
+           #lb-info-popover    the ⓘ details panel (floating card)
+           #lb-tool-rail       the blur brush dock, a horizontal bar under the picture
+           #lb-layer-rail      the layer workbench dock, same bar skin
+
+         There is no history rail and no prev / next arrows any more: the
+         preview shows one picture at a time, the arrow keys still walk the
+         grid, and the grid itself is the history. What the right column
+         shows instead is how the *current* picture was produced.
+
+         The blur canvas covers the picture exactly — blur-tool.js keeps the
+         original, the blurred source and the brush mask in separate buffers
+         and composites them onto the canvas every frame. -->
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="图片预览">
+        <div class="lb-ambient" id="lb-ambient" aria-hidden="true">
+            <div class="lb-ambient__image" id="lb-ambient-image"></div>
+            <div class="lb-ambient__shade"></div>
+        </div>
+        <header class="lb-topbar" id="lb-topbar">
+            <div class="lb-topbar-lead">
+                <button type="button" class="lb-icon-btn" id="lb-back" title="返回 (Esc)" aria-label="返回">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+                </button>
+                <h1 class="lb-title" id="lb-title"></h1>
+                <button type="button" class="lb-icon-btn lb-icon-btn--sm" id="lb-info-btn" title="详细信息" aria-label="详细信息">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                </button>
+            </div>
+            <div class="lb-thumbstrip" id="lb-thumbstrip">
+                <button type="button" class="lb-thumb-nav lb-thumb-nav--prev" id="lb-thumb-prev" title="上一张" aria-label="上一张">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <div class="lb-thumbstrip-track" id="lb-thumbstrip-track" role="tablist" aria-label="当前图库缩略图"></div>
+                <button type="button" class="lb-thumb-nav lb-thumb-nav--next" id="lb-thumb-next" title="下一张" aria-label="下一张">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+                </button>
+            </div>
+            <div class="lb-topbar-actions">
+                <button type="button" class="lb-icon-btn" id="lb-favorite" title="收藏（评 5 星）" aria-label="收藏">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                </button>
+                <button type="button" class="lb-icon-btn" id="lb-copy-ref" title="复制引用 [ #id ]" aria-label="复制引用">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 5"/><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07L13 19"/></svg>
+                </button>
+                <button type="button" class="lb-icon-btn" id="lb-download" title="下载" aria-label="下载">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </button>
+                <button type="button" class="lb-icon-btn" id="lb-delete" title="删除" aria-label="删除">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                </button>
+                <button type="button" class="lb-icon-btn is-active" id="lb-rail-toggle" title="显示 / 隐藏生成信息" aria-label="显示或隐藏生成信息">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+                </button>
+                <button type="button" class="lb-pill-btn lb-pill-btn--primary" id="lb-done">完成</button>
+            </div>
+        </header>
+
+        <main class="lb-main" id="lb-main">
+            <div class="lb-viewport" id="lb-viewport">
+                <div class="lb-stage-anchor" id="lb-stage-anchor">
+                    <div class="lb-frame" id="lb-frame">
+                        <div class="lb-stage" id="lb-stage">
+                            <img id="lb-img" src="" alt="">
+                            <button type="button" class="lb-load-retry" id="lb-load-retry" hidden>图片加载失败，点击重试</button>
+                        </div>
+                        <div class="lb-gen-progress" id="lb-gen-progress" hidden></div>
+                        <canvas id="lb-edit-canvas" class="lb-edit-canvas" hidden></canvas>
+                        <canvas id="lb-blur-canvas" class="lb-blur-canvas" hidden></canvas>
+                        <div class="lb-ai-badge" id="lb-ai-badge" hidden>AI</div>
+                        <div class="lb-blur-status" id="lb-blur-status" hidden>
+                            <span class="lb-blur-status__dot"></span>
+                            <span id="lb-blur-status-text">高斯模糊画笔：在图片上按住左键涂抹</span>
+                        </div>
+                        <div class="lb-crop-status" id="lb-crop-status" hidden>
+                            <span class="lb-crop-status__dot"></span>
+                            <span id="lb-crop-status-text"></span>
+                        </div>
+
+                        <!-- ============ GOOGLE FLOW OBJECT EDIT OVERLAY ============
+                             Everything the Flow prototype draws on top of the
+                             picture: the hint pill, the detected-object hotspots,
+                             the hover spotlight, the free-marquee, the transform
+                             frame with its original-position trail, the
+                             「完成 ×」 move pill and the four-tab dock. -->
+                        <div class="lb-edit-overlay" id="lb-edit-overlay" hidden>
+                            <div class="lb-edit-hint" id="lb-edit-hint">
+                                <svg class="lb-detect-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8V5.8A2.3 2.3 0 0 1 5.8 3.5H8"/><path d="M16 3.5h2.2a2.3 2.3 0 0 1 2.3 2.3V8"/><path d="M20.5 16v2.2a2.3 2.3 0 0 1-2.3 2.3H16"/><path d="M8 20.5H5.8a2.3 2.3 0 0 1-2.3-2.3V16"/><circle cx="12" cy="12" r="3.1"/><circle cx="12" cy="12" r="1.05" fill="currentColor" stroke="none"/></svg>
+                                <span id="lb-edit-hint-text">在画面拖拽可自由框选；也可切换到智能识别自动定位物体（需确认模型调用）</span>
+                            </div>
+
+                            <!-- 智能识别的思考过程：样式与图库助手活动面板里的思考区一致，
+                                 优先展示模型返回的思考内容，没有时展示识别步骤记录。 -->
+                            <div class="lb-thinking" id="lb-thinking" hidden>
+                                <div class="lb-thinking-head" id="lb-thinking-head" title="展开 / 收起思考过程">
+                                    <span class="lb-thinking-dot" id="lb-thinking-dot"></span>
+                                    <span class="lb-thinking-name" id="lb-thinking-status">思考过程</span>
+                                    <span class="lb-thinking-caret" id="lb-thinking-caret"></span>
+                                </div>
+                                <div class="lb-thinking-preview" id="lb-thinking-preview"></div>
+                                <div class="lb-thinking-body" id="lb-thinking-body" hidden></div>
+                            </div>
+
+                            <div class="lb-trail-lines" id="lb-trail-lines" hidden></div>
+                            <div class="lb-orig-box" id="lb-orig-box" hidden></div>
+                            <svg class="lb-hover-polygon" id="lb-hover-polygon" hidden></svg>
+                            <svg class="lb-ghost-polygon" id="lb-ghost-polygon" hidden></svg>
+                            <div class="lb-hotspots" id="lb-hotspots"></div>
+                            <div class="lb-ghosts" id="lb-ghosts"></div>
+
+                            <div class="lb-hover-box" id="lb-hover-box" hidden>
+                                <span class="lb-hover-pill" id="lb-hover-pill"></span>
+                            </div>
+
+                            <div class="lb-marquee" id="lb-marquee" hidden></div>
+
+                            <div class="lb-bbox" id="lb-bbox" hidden>
+                                <span class="lb-bbox__label" id="lb-bbox-label" hidden></span>
+                                <i class="lb-bbox__handle" data-handle="nw" title="缩放"></i>
+                                <i class="lb-bbox__handle" data-handle="ne" title="缩放"></i>
+                                <i class="lb-bbox__handle" data-handle="sw" title="缩放"></i>
+                                <i class="lb-bbox__handle" data-handle="se" title="缩放"></i>
+                                <span class="lb-bbox__rotate-anchor" id="lb-bbox-rotate-anchor">
+                                    <i class="lb-bbox__stem"></i>
+                                    <i class="lb-bbox__rotate" data-rotate="true" title="拖拽旋转角度"></i>
+                                </span>
+                            </div>
+
+                            <div class="lb-move-pill" id="lb-move-pill" hidden>
+                                <button type="button" id="lb-confirm-move">完成</button>
+                                <button type="button" class="lb-move-pill__x" id="lb-cancel-move" title="取消位移并还原" aria-label="取消位移">
+                                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                </button>
+                            </div>
+
+                            <div class="lb-dock" id="lb-dock" hidden>
+                                <div class="lb-dock-tabs">
+                                    <button type="button" class="lb-dock-tab" data-flow-tab="prompt" title="描述修改">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+                                    </button>
+                                    <button type="button" class="lb-dock-tab" data-flow-tab="subject" title="主体抠图与背景">
+                                        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8l4-4"/><path d="M4 14l10-10"/><path d="M15 4l5 5"/><circle cx="12" cy="10.5" r="2.6"/><path d="M7.5 19.5a4.8 4.8 0 0 1 9 0"/></svg>
+                                    </button>
+                                    <button type="button" class="lb-dock-tab" data-flow-tab="palette" title="色彩与光影风格">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+                                    </button>
+                                    <button type="button" class="lb-dock-tab" data-flow-tab="erase" title="智能消除">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                                    </button>
+                                </div>
+
+                                <div class="lb-dock-panel" id="lb-panel-prompt" hidden>
+                                    <form class="lb-panel-form" id="lb-prompt-form">
+                                        <div class="lb-panel-form__row">
+                                            <textarea id="lb-prompt-input" rows="2" placeholder="描述对已选物体的修改"></textarea>
+                                            <div class="lb-panel-form__tools">
+                                                <button type="button" class="lb-prompt-tools" id="lb-my-prompts-btn" title="我的提示词" aria-label="我的提示词" aria-haspopup="dialog" aria-expanded="false">
+                                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="lb-ref-strip" id="lb-ref-strip" hidden></div>
+                                        <input type="file" id="lb-ref-file-input" accept="image/*" multiple hidden>
+                                        <div class="lb-panel-form__foot">
+                                            <button type="button" class="lb-round-btn" id="lb-add-ref" title="添加参考图（也可直接粘贴图片到输入框）" aria-label="添加参考图">
+                                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                            </button>
+                                            <button type="submit" class="lb-round-btn" id="lb-prompt-submit" title="应用修改并生成" aria-label="应用修改并生成">
+                                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+
+                                <div class="lb-dock-panel" id="lb-panel-subject" hidden>
+                                    <div class="lb-panel-stack">
+                                        <button type="button" class="lb-subject-op" data-subject-op="remove-bg">
+                                            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8l4-4"/><path d="M4 14l10-10"/><circle cx="12" cy="10.5" r="2.6"/><path d="M7.5 19.5a4.8 4.8 0 0 1 9 0"/></svg>
+                                            <span>移除背景</span>
+                                            <span class="lb-op-tag">NB3</span>
+                                        </button>
+                                        <button type="button" class="lb-subject-op" data-subject-op="extract">
+                                            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="14" height="14" rx="2"/><path d="M3 9v10a2 2 0 0 0 2 2h10"/><line x1="14" y1="7.5" x2="14" y2="12.5"/><line x1="11.5" y1="10" x2="16.5" y2="10"/></svg>
+                                            <span>提取物体</span>
+                                            <span class="lb-op-tag">NB3</span>
+                                        </button>
+                                        <button type="button" class="lb-panel-confirm" id="lb-subject-confirm">完成</button>
+                                    </div>
+                                </div>
+
+                                <div class="lb-dock-panel" id="lb-panel-palette" hidden>
+                                    <div class="lb-panel-head">
+                                        <span>局部色彩与氛围重塑</span>
+                                        <span class="lb-op-tag">选色</span>
+                                    </div>
+                                    <div class="lb-palette-panel">
+                                        <div class="lb-palette-swatches" role="group" aria-label="选择颜色">
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#F59E0B" style="--c:#F59E0B" aria-label="暖金 #F59E0B"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#F97316" style="--c:#F97316" aria-label="橙色 #F97316"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#EF4444" style="--c:#EF4444" aria-label="红色 #EF4444"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#EC4899" style="--c:#EC4899" aria-label="粉色 #EC4899"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#8B5CF6" style="--c:#8B5CF6" aria-label="紫色 #8B5CF6"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#6366F1" style="--c:#6366F1" aria-label="靛蓝 #6366F1"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#3B82F6" style="--c:#3B82F6" aria-label="蓝色 #3B82F6"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#06B6D4" style="--c:#06B6D4" aria-label="青色 #06B6D4"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#10B981" style="--c:#10B981" aria-label="翠绿色 #10B981"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#84CC16" style="--c:#84CC16" aria-label="黄绿色 #84CC16"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#FACC15" style="--c:#FACC15" aria-label="黄色 #FACC15"></button>
+                                            <button type="button" class="lb-palette-swatch" data-palette-color="#111827" style="--c:#111827" aria-label="深色 #111827"></button>
+                                        </div>
+                                        <textarea id="lb-palette-desc" class="lb-palette-desc" rows="2" placeholder="补充描述（可选）：例如更梦幻、带夜晚灯光、柔和雾面质感…"></textarea>
+                                        <div class="lb-palette-tools">
+                                            <label class="lb-palette-picker">
+                                                <input type="color" id="lb-palette-picker" value="#F59E0B" aria-label="自定义颜色">
+                                                <span>自定义</span>
+                                            </label>
+                                            <button type="button" class="lb-palette-reset is-on" id="lb-palette-reset">原色</button>
+                                            <span class="lb-palette-hex" id="lb-palette-hex">未选颜色</span>
+                                            <button type="button" class="lb-panel-confirm lb-palette-confirm-inline" id="lb-palette-confirm">完成</button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="lb-dock-panel" id="lb-panel-erase" hidden>
+                                    <div class="lb-panel-stack">
+                                        <div class="lb-erase-note">
+                                            <span id="lb-erase-summary">将智能消除已选物体并补全背景</span>
+                                            <span class="lb-op-tag">NB3</span>
+                                        </div>
+                                        <button type="button" class="lb-panel-confirm" id="lb-erase-confirm">确认消除</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lb-global-composer" id="lb-global-composer" hidden>
+                    <form id="lb-global-form">
+                        <input id="lb-global-input" type="text" autocomplete="off"
+                               placeholder="输入全局画面修改指令（例如：增加更多夜空烟花并强化灯光）">
+                        <button type="button" class="lb-pill-btn lb-pill-btn--ghost" id="lb-global-cancel">取消</button>
+                        <button type="submit" class="lb-pill-btn lb-pill-btn--primary">生成</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Default bottom bar: the entry into the Flow object editor.
+                 It wears the composer's skin (same card, radius, shadow,
+                 type) but stays a plain button — one click opens the real
+                 input bar in its place. -->
+            <div class="lb-bottom-bar" id="lb-bottom-default">
+                <button type="button" class="lb-action-pill" id="lb-enter-edit"
+                        title="模糊画笔编辑" aria-label="模糊画笔编辑">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+                    <span>编辑</span>
+                </button>
+                <button type="button" class="lb-action-pill" id="lb-enter-segment"
+                        title="进入框选编辑" aria-label="进入框选编辑">
+                    <svg class="lb-detect-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8V5.8A2.3 2.3 0 0 1 5.8 3.5H8"/><path d="M16 3.5h2.2a2.3 2.3 0 0 1 2.3 2.3V8"/><path d="M20.5 16v2.2a2.3 2.3 0 0 1-2.3 2.3H16"/><path d="M8 20.5H5.8a2.3 2.3 0 0 1-2.3-2.3V16"/><circle cx="12" cy="12" r="3.1"/><circle cx="12" cy="12" r="1.05" fill="currentColor" stroke="none"/><line class="lb-detect-scanline" x1="5" y1="12" x2="19" y2="12" stroke-width="1.6"/></svg>
+                    <span>框选编辑</span>
+                </button>
+                <button type="button" class="lb-action-pill" id="lb-enter-layers"
+                        title="拆分 / 查看图层" aria-label="图层">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+                    <span>图层</span>
+                </button>
+            </div>
+
+            <!-- Flow edit-mode tool rail. Icon-only capsule on the left of the
+                 picture: the two selection tools, then the ✕ that leaves edit
+                 mode at the very bottom. No labels, no reset pill. -->
+            <div class="lb-bottom-bar" id="lb-bottom-edit" hidden>
+                <div class="lb-bottom-seg lb-tool-capsule" role="group" aria-label="编辑工具">
+                    <button type="button" class="lb-seg-btn" id="lb-tool-detect"
+                            title="智能识别（需确认模型调用）" aria-label="智能识别（需确认模型调用）" aria-pressed="false">
+                        <svg class="lb-detect-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8V5.8A2.3 2.3 0 0 1 5.8 3.5H8"/><path d="M16 3.5h2.2a2.3 2.3 0 0 1 2.3 2.3V8"/><path d="M20.5 16v2.2a2.3 2.3 0 0 1-2.3 2.3H16"/><path d="M8 20.5H5.8a2.3 2.3 0 0 1-2.3-2.3V16"/><circle cx="12" cy="12" r="3.1"/><circle cx="12" cy="12" r="1.05" fill="currentColor" stroke="none"/><line class="lb-detect-scanline" x1="5" y1="12" x2="19" y2="12" stroke-width="1.6"/></svg>
+                    </button>
+                    <button type="button" class="lb-seg-btn is-on" id="lb-tool-marquee"
+                            title="自由框选" aria-label="自由框选" aria-pressed="true">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+                    </button>
+                    <i class="lb-tool-capsule__rule" aria-hidden="true"></i>
+                    <button type="button" class="lb-seg-btn lb-seg-btn--exit" id="lb-exit-edit"
+                            title="退出编辑 (Esc)" aria-label="退出编辑">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 「编辑」模式左侧垂直工具栏：与智能识别同一个胶囊样式。
+                 现在只有一个模糊画笔图标，后面加工具就往这里加图标按钮；
+                 底部横条（#lb-tool-rail）仍是参数区。 -->
+            <div class="lb-bottom-bar" id="lb-bottom-blur" hidden>
+                <div class="lb-bottom-seg lb-tool-capsule" role="group" aria-label="编辑工具">
+                    <button type="button" class="lb-seg-btn is-on" id="lb-tool-blur"
+                            title="模糊画笔" aria-label="模糊画笔" aria-pressed="true">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.7l5.7 5.7a8 8 0 1 1-11.4 0z"/></svg>
+                    </button>
+                    <button type="button" class="lb-seg-btn" id="lb-tool-crop"
+                            title="裁剪（快捷键 C）" aria-label="裁剪" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+                    </button>
+                    <i class="lb-tool-capsule__rule" aria-hidden="true"></i>
+                    <button type="button" class="lb-seg-btn lb-seg-btn--exit" id="lb-exit-blur"
+                            title="退出编辑 (Esc)" aria-label="退出编辑">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 图层模式的左侧竖胶囊：与编辑模式同一个胶囊样式，一个退出入口。 -->
+            <div class="lb-bottom-bar" id="lb-bottom-layers" hidden>
+                <div class="lb-bottom-seg lb-tool-capsule" role="group" aria-label="图层工具">
+                    <button type="button" class="lb-seg-btn lb-seg-btn--exit" id="lb-exit-layers"
+                            title="退出图层模式 (Esc)" aria-label="退出图层模式">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <!-- ============ GENERATION RAIL (right column) ============
+             The reference shows the provenance as stacked cards on the
+             right: a thumbnail, the prompt underneath, anchored to the
+             bottom edge. gallery.js fills this in for every picture.
+
+             No heading and no close button: the rail has no chrome of its
+             own, only the cards — it is closed from the panel icon in the
+             top bar. -->
+        <aside class="lb-info-rail" id="lb-info-rail" aria-label="生成信息">
+            <div class="lb-rail-list" id="lb-rail-list"></div>
+        </aside>
+
+        <!-- Info popover (ⓘ in the top bar). -->
+        <div class="lb-info-popover" id="lb-info-popover" role="dialog" aria-label="详细信息" hidden>
+            <div class="lb-info-head">
+                <span>详细信息</span>
+                <button type="button" class="lb-panel-close" id="lb-info-close" title="关闭" aria-label="关闭">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="lb-info-body" id="lb-info-body"></div>
+        </div>
+
+        <!-- Blur brush dock: a horizontal bar under the picture, opened by
+             the 「编辑」 button. Fixed to the bottom centre by .lb-tool-rail
+             in gallery.css; the bar itself is rendered by blur-tool.js. -->
+        <div class="lb-tool-rail" id="lb-tool-rail" hidden>
+            <div class="lb-tool-rail__body" id="lb-tool-rail-body"></div>
+        </div>
+
+        <!-- Layer workbench dock: a horizontal bar under the picture, opened
+             by the 「图层」 button. Same placement skin as #lb-tool-rail;
+             layer-preview.js renders the strip and all controls into it. -->
+        <div class="lb-tool-rail lb-layer-rail" id="lb-layer-rail" hidden>
+            <div class="lb-tool-rail__body" id="lb-layer-rail-body"></div>
+        </div>
+    </div>
+</main>
+
+<!-- ===================== CHAT PANEL (drawer) ===================== -->
+<!-- The drawer shell lives here; gallery-chat.js fills it with the
+     message list, composer and session history on load. The Vue3 app
+     (gallery-chat-vue.js) mounts into #chat-app inside that shell. -->
+<div class="chat-panel" id="chatPanel"></div>
+
+<!-- ===================== NEW WORKSPACE PROJECT MODAL ===================== -->
+<div class="ws-modal-backdrop hidden" id="wsNewProjectModal" onclick="closeNewProjectModal(event)">
+    <div class="ws-modal" onclick="event.stopPropagation()">
+        <div class="ws-modal-head">
+            <div>
+                <div class="ws-modal-title">新建工作区项目</div>
+                <div class="ws-modal-sub">创建一个文件空间来整理图片引用。</div>
+            </div>
+            <button class="ws-icon-btn" onclick="closeNewProjectModal()">✕</button>
+        </div>
+        <div class="ws-modal-body">
+            <label class="ws-modal-label">项目名称</label>
+            <input class="ws-modal-input" id="wsNewProjectName" type="text" placeholder="例如：2026 春季厨具主图集"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();createNewProject();}">
+            <div class="ws-modal-hint">项目即文件夹：创建后可将图片移入或导入到此项目。</div>
+        </div>
+        <div class="ws-modal-actions">
+            <button class="ws-modal-btn-dim" onclick="closeNewProjectModal()">取消</button>
+            <button class="ws-modal-btn-primary" id="wsCreateProjectBtn" onclick="createNewProject()">创建项目</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== AI API CONFIGURATION (ported from OpenTu) ===================== -->
+<!-- WinBox owns the whole window: title bar + body. api-config.js creates the
+     instance on demand (88% × 88%, min 1080×680, 16px radius, no backdrop) and
+     mounts the layout below into .wb-body > .winbox-content-wrapper.
+     Parameters mirror settings-dialog.tsx:4884-4910 exactly. -->
+<div id="sdWinboxHost"></div>
+
+<!-- Body template: mounted into .wb-body > .winbox-content-wrapper by api-config.js -->
+<div class="sd-window-template sd-root" id="sdWindowTemplate" hidden>
+    <div class="sd-dialog">
+        <div class="sd-layout">
+            <!-- Nav rail -->
+            <nav class="sd-nav">
+                <div class="sd-nav-shell">
+                    <div class="sd-nav-list" id="sdNav"></div>
+                </div>
+            </nav>
+
+            <!-- Main shell: wraps the provider catalogue + content panel -->
+            <div class="sd-main">
+                <div class="sd-workspace" id="sdWorkspace">
+                    <aside class="sd-sidebar" id="sdSidebar">
+                        <!-- The shell contents are rendered by api-config.js: the
+                             provider catalogue (renderProviderSidebar) or the
+                             preset catalogue (renderPresetSidebar), mirroring
+                             settings-dialog.tsx:3069-3086 / 3113-3188. -->
+                        <div class="sd-sidebar-shell" id="sdSidebarShell"></div>
+                    </aside>
+                    <div class="sd-content-panel" id="sdMain"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== MODEL DISCOVERY DIALOG ===================== -->
+<!-- OpenTu model-discovery-dialog.tsx:206-481 — header (title + 3 pills + close),
+     search toolbar, type tab strip, vendor accordion, 3-column footer. -->
+<div class="mdd-backdrop hidden sd-root" id="sdDiscoveryModal">
+    <div class="mdd-dialog" onclick="event.stopPropagation()">
+        <div class="mdd-header">
+            <div class="mdd-headline">
+                <h3 class="mdd-title">获取模型</h3>
+                <div class="mdd-sub" id="mddSubtitle">从上游拉取可用模型，按厂商分组选择</div>
+                <div class="mdd-header-stats" id="mddStats"></div>
+            </div>
+            <button type="button" class="mdd-close" id="sdDiscoveryClose" aria-label="关闭">✕</button>
+        </div>
+        <div class="mdd-toolbar">
+            <label class="mdd-search">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+                <input id="sdDiscoveryFilter" type="text" placeholder="搜索模型名称、ID 或品牌" autocomplete="off">
+            </label>
+        </div>
+        <div class="mdd-type-tabs" id="mddTypeTabs"></div>
+        <div class="mdd-body" id="sdDiscoveryBody"></div>
+        <div class="mdd-footer">
+            <span class="mdd-selection-count" id="sdDiscoveryCount">已选 0 个 · 图 0 / 视 0 / 文 0</span>
+            <div class="mdd-footer-bulk">
+                <button class="mdd-ghost-button" id="sdDiscoverySelectAll">全选</button>
+                <button class="mdd-ghost-button" id="sdDiscoverySelectRecommended">选中推荐模型</button>
+                <button class="mdd-ghost-button mdd-ghost-button--muted" id="sdDiscoveryReset">清空</button>
+            </div>
+            <div class="mdd-actions">
+                <button class="mdd-button mdd-button--secondary" id="sdDiscoveryCancel">取消</button>
+                <button class="mdd-button mdd-button--primary" id="sdDiscoveryConfirm">添加模型</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="sd-toast" id="sdToast"></div>
+
+<!-- ===================== FIRST-RUN SETUP WIZARD (阶段三.2) ===================== -->
+<!-- The minimum first-run wizard: API address + API key + a model, then a
+     connectivity probe. The SERVER decides whether it appears
+     (GET /api/setup/status) — the frontend never guesses. -->
+<div class="sd-setup-backdrop" id="sdSetupBackdrop" hidden>
+    <div class="sd-setup-dialog" onclick="event.stopPropagation()">
+        <div class="sd-setup-head">
+            <h3 class="sd-setup-title">配置 API，开始出图</h3>
+            <p class="sd-setup-sub">
+                三步：填地址和 Key → 探测连通性 → 选一个图片模型。
+                大约一分钟，配置完之后就能直接生成第一张图了。
+            </p>
+        </div>
+        <div class="sd-setup-body">
+            <div class="sd-setup-field">
+                <label class="sd-setup-label" for="sdSetupBaseUrl">API 地址</label>
+                <input class="sd-setup-input" id="sdSetupBaseUrl" type="text"
+                       placeholder="https://api.tu-zi.com/v1" autocomplete="off"
+                       oninput="MagpieSetupWizard.setBaseUrl(this.value)">
+                <span class="sd-setup-hint">OpenAI 兼容的地址，一般到 /v1 为止。</span>
+            </div>
+            <div class="sd-setup-field">
+                <label class="sd-setup-label" for="sdSetupApiKey">API Key</label>
+                <input class="sd-setup-input sd-setup-input--secret" id="sdSetupApiKey"
+                       type="password" placeholder="sk-…" autocomplete="off"
+                       oninput="MagpieSetupWizard.setApiKey(this.value)">
+                <span class="sd-setup-hint">只保存在本机的图库里，不会发到别处。</span>
+            </div>
+            <div class="sd-setup-row">
+                <div class="sd-setup-field">
+                    <label class="sd-setup-label" for="sdSetupApiFormat">接口类型</label>
+                    <select class="sd-setup-select" id="sdSetupApiFormat"
+                            onchange="MagpieSetupWizard.setApiFormat(this.value)">
+                        <option value="openai">OpenAI 兼容</option>
+                        <option value="gemini">Gemini</option>
+                        <option value="anthropic">Anthropic</option>
+                    </select>
+                </div>
+                <div class="sd-setup-field">
+                    <label class="sd-setup-label">连通性</label>
+                    <div class="sd-setup-actions" style="justify-content:flex-start">
+                        <button class="sd-setup-btn sd-setup-btn--ghost" id="sdSetupProbeBtn"
+                                type="button" onclick="MagpieSetupWizard.probe()">探测连通性</button>
+                        <button class="sd-setup-btn sd-setup-btn--ghost" id="sdSetupDiscoverBtn"
+                                type="button" onclick="MagpieSetupWizard.discover()">获取模型</button>
+                    </div>
+                </div>
+            </div>
+            <div class="sd-setup-field">
+                <label class="sd-setup-label" for="sdSetupImageModel">图片模型</label>
+                <select class="sd-setup-select" id="sdSetupImageModel"
+                        onchange="MagpieSetupWizard.setImageModel(this.value)"></select>
+            </div>
+            <div class="sd-setup-field">
+                <label class="sd-setup-label" for="sdSetupTextModel">文本模型（可选）</label>
+                <select class="sd-setup-select" id="sdSetupTextModel"
+                        onchange="MagpieSetupWizard.setTextModel(this.value)"></select>
+                <span class="sd-setup-hint">留空就用默认的对话模型。</span>
+            </div>
+            <div class="sd-setup-models" id="sdSetupModels" hidden></div>
+            <div class="sd-setup-note sd-setup-note--info" id="sdSetupNote" hidden></div>
+        </div>
+        <div class="sd-setup-actions">
+            <button class="sd-setup-btn sd-setup-btn--ghost" id="sdSetupDismissBtn"
+                    type="button" onclick="MagpieSetupWizard.dismiss()">稍后再配</button>
+            <button class="sd-setup-btn sd-setup-btn--primary" id="sdSetupApplyBtn"
+                    type="button" onclick="MagpieSetupWizard.apply()">完成</button>
+        </div>
+    </div>
+</div>
+
+<!-- WinBox must be on the page before api-config.js builds the window. -->
+<!-- model-vendor-brand.js and model-catalog.js must load before
+     api-config.js / api-config-discovery.js: they provide the per-vendor
+     brand marks and the built-in model catalogue (推荐模型 + display order). -->
+<!-- seedream-model-family.js derives the Seedream family tags from a model
+     id. The catalogue uses them to resolve the channel spellings
+     (seedream-v5.5) onto the canonical model, so it must load BEFORE
+     model-catalog.js. -->
+<!-- model-config.js must load before ai-input-bar.js: the composer's 参数 menu
+     is generated from its per-model parameter definitions. -->
+<script src="/static/model-vendor-brand.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/seedream-model-family.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/model-catalog.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/model-config.js?v={{ASSET_VERSION}}"></script>
+<!-- model-selection.js remembers the model the user picked per generation
+     type, so a reload restores it instead of falling back to the default
+     (OpenTu utils/ai-model-selection-storage.ts). -->
+<script src="/static/model-selection.js?v={{ASSET_VERSION}}"></script>
+<!-- app-dialog.js is the ONE place the app asks the user a question
+     (confirm / ask). Chromium's native window.confirm and window.prompt
+     are disabled inside the webview: confirm() may never return and
+     prompt() returns an empty string — both look like "the button does
+     nothing". It wraps the real DOM dialog (skill-prompt.js) and
+     degrades gracefully when that one is missing.
+     It resolves its dialog lazily, so the load order against
+     skill-prompt.js does not matter; it only has to load BEFORE the
+     panels that ask questions. -->
+<script src="/static/app-dialog.js?v={{ASSET_VERSION}}"></script>
+<!-- prompt-store.js / prompt-manager.js back the 我的提示词 popover and the
+     我的提示词 window (OpenTu prompt-storage-service + PromptHistoryTool). -->
+<script src="/static/prompt-store.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/prompt-manager.js?v={{ASSET_VERSION}}"></script>
+<!-- prompt-presets.js draws the workspace's 「提示词」 panel and the editor
+     window. It reads the same store as prompt-manager.js, so the panel and
+     the composer's 「我的收藏」 stay in step. The card's thumbnail is plain
+     HTML — the pictures sit in their own cells, no canvas involved. -->
+<script src="/static/prompt-presets.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/style-library.js?v={{ASSET_VERSION}}"></script>
+<!-- gallery-picker.js 是共用的从图库挑图弹层（风格 / 提示词编辑器调用），必须在这两个编辑器之后加载。 -->
+<script src="/static/gallery-picker.js?v={{ASSET_VERSION}}"></script>
+<!-- skill-store.js / skill-manager.js back the 技能 window and the chat
+     panel's Skill picker. A skill is a directory under <lib>/skills/<name>/
+     with a SKILL.md at its root. -->
+<link rel="stylesheet" href="/static/skills.css?v={{ASSET_VERSION}}" />
+<script src="/static/skill-store.js?v={{ASSET_VERSION}}"></script>
+<!-- skill-prompt.js is the text-input dialog. Chromium's window.prompt is
+     disabled inside the Electron webview, so asking for a name needs a
+     real DOM dialog. It must load BEFORE the panels that use it. -->
+<!-- skill-model.js is the ONE place that knows what fields a skill has
+     and how they land on disk. The manager and the creator both read
+     their schema from it, so the two screens can never drift apart.
+     It must load BEFORE both of them. -->
+<script src="/static/skill-model.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/skill-prompt.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/skill-manager.js?v={{ASSET_VERSION}}"></script>
+<!-- skill-creator.js is the 「创建 Skill」 dialog — the step-by-step form
+     the chat panel's picker opens. It reads the store and reports through
+     the manager's toast, so it has to load AFTER both of them. -->
+<script src="/static/skill-creator.js?v={{ASSET_VERSION}}"></script>
+<!-- skill-export.js is the 「导出技能」 dialog — the counterpart of the
+     import. It reads the store and reports through the manager's toast,
+     so it loads after the manager. -->
+<script src="/static/skill-export.js?v={{ASSET_VERSION}}"></script>
+<!-- skill-picker.js is the reference-picture 技能 panel — the category
+     tabs, the card grid and the 「没有更多了」 hint. The composer's
+     「创作与管理」button opens it. It reads the store and drives the
+     creator, so it loads after all three of them. -->
+<script src="/static/skill-picker.js?v={{ASSET_VERSION}}"></script>
+<!-- skill-create-entry.js is the two-card chooser the 「创建技能」 button
+     opens. It hands over to the chat drawer (AI 对话创建) or to the
+     creator dialog in import mode (导入已有 Skill), so it loads after the
+     picker. -->
+<script src="/static/skill-create-entry.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/winbox.min.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/api-config.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/api-config-discovery.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/api-config-tuzi.js?v={{ASSET_VERSION}}"></script>
+<!-- ui-state.js keeps the view state — the workspace sidebar tab, the
+     open project, the filters and the task queue panel — in localStorage,
+     so a reload brings the user back to the view they were working in
+     (OpenTu ProjectDrawer.tsx:134-141 persists its active tab the same
+     way). It must load BEFORE task-queue.js and gallery.js — both read
+     and write the stored state. -->
+<script src="/static/ui-state.js?v={{ASSET_VERSION}}"></script>
+<!-- masonry.js lays the gallery grid out as a CSS Grid with computed row
+     spans. The old CSS multi-column box filled the FIRST column top to
+     bottom and re-balanced the columns to the same height, so the visual
+     order had nothing to do with the order the server sent — a freshly
+     uploaded picture showed up in the middle of the grid. The script
+     places every card in the SHORTEST column instead, so the first N
+     cards line up as the first ROW.
+     It must load BEFORE gallery.js, which attaches it to the grid. -->
+<script src="/static/masonry.js?v={{ASSET_VERSION}}"></script>
+<!-- gallery-context.js holds the project the user is looking at — the
+     gallery publishes it and the AI composer reads it, so a reference
+     image uploaded through the composer and the pictures it generates
+     both land in the project that is open. It must load BEFORE
+     ai-input-bar.js and gallery.js. -->
+<script src="/static/gallery-context.js?v={{ASSET_VERSION}}"></script>
+<!-- task-progress.js holds the progress calculation of a running task
+     (OpenTu's useImageTaskProgress / image-task-progress.ts). It must
+     load BEFORE task-queue.js and progress-card.js — both read it, so the
+     gallery card and the queue overlay always show the same number. -->
+<script src="/static/task-progress.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/task-queue.js?v={{ASSET_VERSION}}"></script>
+<!-- task-diagnostics.js renders the 任务诊断 panel (the workspace's
+     「诊断」 tab). It reads window.MagpieTaskQueue (to jump to a task
+     and to refresh it after a bulk retry), so it must load AFTER
+     task-queue.js. -->
+<script src="/static/task-diagnostics.js?v={{ASSET_VERSION}}"></script>
+<!-- setup-wizard.js draws the first-run setup wizard. It asks the SERVER
+     whether the wizard is needed (GET /api/setup/status) and calls
+     window.MagpieApiConfig.refresh() after a successful apply — so it
+     loads AFTER api-config.js. -->
+<script src="/static/setup-wizard.js?v={{ASSET_VERSION}}"></script>
+<!-- task-notifier.js pops the task bubbles next to the assistant's icon in
+     the top-right corner. It reads window.MagpieTaskQueue (the very same
+     list the canvas progress cards and the queue panel read), so it must
+     load AFTER task-queue.js — and it must be on the page before any
+     task finishes, which is why it sits here rather than at the bottom. -->
+<script src="/static/task-notifier.js?v={{ASSET_VERSION}}"></script>
+<!-- generation-picker.js holds the ONE implementation of the 「模型 / 生成参数 /
+     数量」 pickers. Both the composer's bottom bar (ai-input-bar.js) and the
+     batch canvas's 生成参数 bar (batch-canvas.js) render from it, so the two
+     screens can never drift apart. It must load BEFORE both of them. -->
+<script src="/static/generation-picker.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/ai-input-bar.js?v={{ASSET_VERSION}}"></script>
+<!-- The blur brush engine. It must load BEFORE gallery.js, because
+     gallery.js asks it for the tool group's markup while it builds the
+     preview sidebar. -->
+<script src="/static/blur-tool.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/cropper.min.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/crop-tool.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/layer-preview.js?v={{ASSET_VERSION}}"></script>
+<!-- lightbox-edit.js is the Google Flow object editor: the selection
+     state machine (move / resize / rotate / multi-select / marquee), the
+     original-position trail and the four-tab edit dock. It must load
+     BEFORE gallery.js, which opens it with the picture's layer boxes. -->
+<script src="/static/lightbox-edit.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/gallery.js?v={{ASSET_VERSION}}"></script>
+<!-- The scroll affordance — a floating scrollbar that fades in while you
+     scroll (and can be dragged), plus a 「回到顶部」 button and the
+     Home / Ctrl+Home shortcuts. It only reads and writes the scroll
+     container's scrollTop: it must not touch the grid, or the masonry
+     layout (DOM order === visual order) would come apart. -->
+<script src="/static/gallery-scroll.js?v={{ASSET_VERSION}}"></script>
+<!-- batch-canvas.js draws the 「批量画布」 view. It reads
+     window.MagpieTaskQueue (the task list) and window.MagpieApiConfig (the
+     model list), and it hands the assistant's batch instructions to the
+     canvas — so it loads AFTER gallery.js, task-queue.js and api-config.js.
+
+     The implementation lives in batch-canvas/*.js — nine segments that
+     share ONE closure scope (the entry file splices their sources into a
+     single function body and runs it). They must all load BEFORE
+     batch-canvas.js, which does the splicing. The order between the
+     segments themselves does not matter: they only register their source. -->
+<script src="/static/batch-canvas/state.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas/api.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas/history.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas/render.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas/card-render.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas/lazy.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas/bindings.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas/pickers.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas/cards.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/batch-canvas.js?v={{ASSET_VERSION}}"></script>
+<!-- The aurora crystal orb: a canvas renderer for the "AI engine ready"
+     light ball. Two places use it — the toolbar trigger (gallery-chat.js)
+     and the welcome screen (chat-components.js) — so it must load BEFORE
+     both of them. -->
+<script src="/static/aurora-orb.js?v={{ASSET_VERSION}}"></script>
+<!-- gallery-chat.js draws the gallery's chat drawer. It reuses gallery.js's
+     escapeHtml(), so it must load AFTER gallery.js. -->
+<script src="/static/gallery-chat.js?v={{ASSET_VERSION}}"></script>
+<!-- The chat panel's Vue3 app. vue.global.prod.js is vendored locally so
+     the gallery never depends on a CDN at runtime. The component files
+     build on each other in order: chat-components.js defines the shared
+     helpers plus the file/media components, chat-message.js adds the
+     activity timeline and message renderers, chat-composer.js adds the
+     composer and history drawer, and gallery-chat-vue.js wires it all
+     into a Vue app. chat-stream.js is the SSE client and event reducer
+     that feeds it. -->
+<script src="/static/vue.global.prod.js?v={{ASSET_VERSION}}"></script>
+<link rel="stylesheet" href="/static/chat-components.css?v={{ASSET_VERSION}}" />
+<script src="/static/chat-stream.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/chat-components.js?v={{ASSET_VERSION}}"></script>
+<!-- The gallery picker inside the chat composer. It needs
+     window.MagpieChatUI (defined by chat-components.js) and has to be
+     loaded BEFORE chat-composer.js, which registers it as a component. -->
+<script src="/static/chat-picker.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/chat-message.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/chat-composer.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/gallery-chat-vue.js?v={{ASSET_VERSION}}"></script>
+<!-- progress-card.js draws the "generation in progress" placeholder cards
+     on the gallery grid. It must load AFTER task-queue.js (it reads
+     window.MagpieTaskQueue) and AFTER gallery.js (it wraps window.loadImages
+     so the cards are restored after every gallery refresh). -->
+<script src="/static/progress-card.js?v={{ASSET_VERSION}}"></script>
+</body>
+</html>

@@ -1,0 +1,1706 @@
+/* 批量生图画布 —— 与图库同一套变量，风格统一 */
+.batch-canvas {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    /* 画布是 #appMain 的 flex 子项：``flex-grow: 1`` 会让它一直长到
+       把 ``100vh`` 填满，``scrollHeight === clientHeight``，自己永远
+       不滚 —— 滚动全落到 #appMain 上（而 #appMain 的原生滚动条被
+       藏掉，自绘滚动条按约定只认 .batch-canvas）。
+       所以这里**不要** grow：``flex: 0 1 auto`` 按内容定高、可收缩，
+       配一个比视口略小（留出顶栏）的高度上限，让画布自己成为滚动
+       容器；卡片少时不会平白多出一截空白。 */
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: calc(100vh - 180px);
+    overflow-y: scroll;
+    scrollbar-width: none;
+}
+.batch-canvas::-webkit-scrollbar { width: 0; height: 0; display: none; }
+
+.bc-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.bc-toolbar-left, .bc-toolbar-right {
+    display: flex; align-items: center; gap: 8px;
+}
+.bc-btn {
+    border: 1px solid var(--line, #e2e8f0);
+    background: #fff;
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+}
+.bc-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+.bc-btn--primary {
+    background: linear-gradient(90deg, #6d28d9, #4f46e5);
+    border-color: transparent; color: #fff; font-weight: 700;
+}
+.bc-btn--primary:disabled { opacity: .55; cursor: not-allowed; }
+.bc-btn--ghost { border-style: dashed; color: #64748b; }
+/* 破坏性动作 —— 「清空参考图」那类。
+ * 平时是低调的灰；**待确认**时（点了第一下）才变红 ——
+ * 这样用户一眼就知道「这一下还没删，得再点一次」。 */
+.bc-btn--danger-ghost { color: #94a3b8; }
+.bc-btn--danger-ghost:hover { color: #dc2626; border-color: #fca5a5; }
+.bc-btn--danger-ghost.is-armed {
+    color: #b91c1c; border-color: #ef4444; border-style: solid;
+    background: #fef2f2; font-weight: 700;
+}
+.bc-select {
+    border: 1px solid var(--line, #e2e8f0);
+    border-radius: 8px; padding: 5px 8px; font-size: 12px;
+    background: #fff; max-width: 220px;
+}
+.bc-input {
+    border: 1px solid var(--line, #e2e8f0);
+    border-radius: 10px; padding: 7px 10px; font-size: 12px;
+    background: #fff; min-width: 220px; flex: 1;
+}
+.bc-input:focus { outline: none; border-color: #a78bfa; }
+.bc-input--wide { min-width: 280px; }
+/* 窄数字框 —— 「AI 裂变」旁边那个「裂 N 张」。
+ * .bc-input 默认 min-width: 220px（给提示词那种长文本用的），
+ * 数字框用它会撑成一整行。 */
+.bc-input--mini {
+    min-width: 0; width: 48px; flex: none;
+    padding: 4px 6px; text-align: center;
+    font-size: 12px; border-radius: 8px;
+}
+.bc-input--mini::-webkit-outer-spin-button,
+.bc-input--mini::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.bc-input--mini[type=number] { -moz-appearance: textfield; appearance: textfield; }
+.bc-input--mini:disabled { background: #f8fafc; color: #94a3b8; }
+
+/* 「裂 N 张」那一小撮 —— 标签 + 数字框 + 标签。 */
+.bc-fission-count {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 11px; color: #64748b; white-space: nowrap;
+}
+.bc-fission-count__label { line-height: 1; }
+
+/* ── 起步区 ──────────────────────────────────────────────────
+   **删掉了。** 画布上不再有「生图需求」输入框和「裂变出卡片」按钮。
+
+   为什么删：提示词从**图库助手**来。画布「一键引用到图库助手」把主图
+   和参考图钉到助手的输入框，助手照着它们写提示词，再用「裂变成卡片」
+   把提示词送回画布。画布这边只管**生成参数**和**参考图池**。
+
+   留着那个输入框反而误导 —— 用户会以为还得在画布里写一遍需求，
+   而写出来的提示词跟助手写的不在一个地方。 */
+.bc-link-btn {
+    border: none; background: none; padding: 0;
+    color: #6d28d9; font-size: 11px; font-weight: 700;
+    text-decoration: underline; cursor: pointer;
+}
+.bc-link-btn:hover { color: #4f46e5; }
+
+/* 一行小提示。第三方抓取服务的设置弹层还在用它。 */
+.bc-step-hint { font-size: 11px; color: #94a3b8; margin: 2px 0 7px; }
+
+/* 后端连不上时的横幅 —— 没有它用户只看到一片「能看不能用」的界面 */
+.bc-error-banner {
+    display: flex; align-items: flex-start; gap: 10px;
+    border: 1px solid #fca5a5; border-radius: 14px;
+    background: #fef2f2; padding: 12px 14px;
+    font-size: 12px; color: #991b1b;
+}
+.bc-error-icon { font-size: 16px; line-height: 1.2; }
+.bc-error-detail {
+    color: #b91c1c; margin-top: 3px; word-break: break-all;
+}
+.bc-error-hint { color: #7f1d1d; opacity: .8; margin-top: 4px; line-height: 1.6; }
+.bc-error-banner .bc-btn { margin-left: auto; flex-shrink: 0; }
+
+/* 挑图弹层 */
+.bc-picker-backdrop {
+    position: fixed; inset: 0; z-index: 9000;
+    background: rgba(15, 23, 42, .45);
+    display: flex; align-items: center; justify-content: center;
+}
+.bc-picker {
+    width: min(720px, 92vw); max-height: 78vh;
+    background: #fff; border-radius: 16px;
+    display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, .3);
+}
+.bc-picker-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px; border-bottom: 1px solid #f1f5f9;
+}
+.bc-picker-title { font-size: 13px; font-weight: 700; flex-shrink: 0; }
+.bc-picker-head .bc-input { flex: 1; }
+/* 图区 —— **瀑布流**，不是方格网。
+ *
+ * 以前是 ``display: grid`` + ``repeat(auto-fill, minmax(96px, 1fr))``，
+ * 每格还被 ``aspect-ratio: 1`` 强成正方形。在 720px 的面板里那算出
+ * 6 列、每格约 106px，非方形的原图再被 ``object-fit: cover`` 裁掉一大块 ——
+ * 结果就是一屏密实的马赛克，图挤在一起根本分不清谁是谁。
+ *
+ * 现在改成 CSS 多列（``columns``）瀑布流：格子按**图片自己的宽高比**
+ * 排版（比例由 JS 写成内联 ``aspect-ratio``，尺寸来自数据库记录），
+ * 列宽也放大到 130~160px。跟对话输入框的挑图面板（``chat-picker``）
+ * 是同一套思路，视觉上也一致。
+ */
+.bc-picker-grid {
+    padding: 12px; overflow-y: auto;
+    /* 列数 = 4，列宽至少 132px —— 面板窄的时候自动降列。 */
+    columns: 4 132px; column-gap: 10px;
+    /* 父级是 flex 列容器：不写 min-height:0 的话，这一格撑不开，
+     * 整个弹层就不会滚动，而是被内容顶高。 */
+    min-height: 0;
+}
+.bc-picker-cell {
+    border: 1px solid #e2e8f0; border-radius: 10px; padding: 0;
+    background: #f8fafc; cursor: pointer; overflow: hidden;
+    /* 多列布局里每个格子必须整块落在同一列里，不能被列切开。 */
+    break-inside: avoid;
+    -webkit-column-break-inside: avoid;
+    page-break-inside: avoid;
+    /* 列内的纵向间距靠 margin —— ``column-gap`` 只管列与列之间。 */
+    margin-bottom: 10px;
+    /* 多选的 ✓ 角标是绝对定位 —— 得有个定位参照。 */
+    position: relative;
+}
+.bc-picker-cell:hover { border-color: #a78bfa; }
+/* 高度跟着图片自己的比例走 —— 瀑布流的全部意义就在这里。
+ *
+ * JS 给这张图挂了 ``aspect-ratio: <width> / <height>``（尺寸来自
+ * 数据库里的图片记录），所以图片加载**之前**盒子就已经是最终高度 ——
+ * 不会「先塌下去、再被撑开」，卡片不乱跳。
+ *
+ * ``object-fit: cover`` 留着当兜底：尺寸记录和文件一致时等于一像素
+ * 都不裁；万一记录是旧的，最多裁掉一点边，绝不会把图拉变形。 */
+.bc-picker-cell img {
+    width: 100%; height: auto; object-fit: cover; display: block;
+    background: #f8fafc;
+}
+.bc-picker-hint {
+    /* 提示要横跨整行居中 —— 多列布局里得用 ``column-span``，
+     * 原来的 ``grid-column: 1 / -1`` 在这儿是无效的。 */
+    column-span: all; text-align: center;
+    color: #94a3b8; font-size: 12px; padding: 24px 0;
+}
+
+/* 多选时的**选中态** —— 卡片上的「加参考图」弹层能一次挑多张。
+ *
+ * 已经绑在这张卡上的图也标成选中 —— 用户一眼看得出哪几张
+ * 已经用过了，不用去猜。 */
+.bc-picker-cell.is-on { outline: 2px solid #a78bfa; outline-offset: -2px; }
+/* 右上角的 ✓ 角标 —— 跟输入栏那排参考图的勾选标记同一套做法。 */
+.bc-picker-cell__tick {
+    position: absolute; top: 4px; right: 4px;
+    width: 16px; height: 16px;
+    display: grid; place-items: center;
+    border-radius: 50%; background: #a78bfa; color: #fff;
+    font-size: 10px; font-weight: 700; line-height: 1;
+    pointer-events: none;
+}
+/* 弹层底栏 —— 「已选 N 张」+ 一个「确定」。
+ *
+ * 只有多选模式才有 —— 单选（换主图 / 换某一槽）点一下就定，
+ * 不需要确认。 */
+.bc-picker-foot {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-top: 1px solid #f1f5f9;
+    background: #fff;
+}
+.bc-picker-foot__count {
+    font-size: 12px; color: #64748b; flex: 1;
+}
+
+/* 全局生成参数区。
+   画布上不再有「生图需求」—— 提示词从图库助手来，这儿只管参数。
+
+   现在它**内联**在提示词面板那一行里（``#bcParamsPanel``）——
+   参数决定「怎么生成」，提示词决定「生成什么」，用户是一起定的，
+   分成两块只让人来回扫。这儿只管排版，边框由提示词面板统一给。 */
+.bc-params-panel {
+    border: 1px solid #e2e8f0; border-radius: 14px; background: #fff;
+    padding: 12px; margin-bottom: 10px;
+}
+.bc-params-panel-head {
+    display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px;
+}
+.bc-params-panel-title { font-size: 12px; font-weight: 700; }
+.bc-params-panel-hint { font-size: 11px; color: #94a3b8; }
+.bc-params-panel-body {
+    display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+}
+.bc-params-field { display: flex; flex-direction: column; gap: 4px; }
+.bc-params-field-label { font-size: 11px; color: #64748b; font-weight: 600; }
+
+/* 控件行 —— 里面放的是**输入栏同款**的触发器
+   （.model-dropdown__trigger / .aib-dd-trigger），样式由
+   gallery.css 提供，这儿只管排版。 */
+.bc-params-panel-body--controls {
+    align-items: center; gap: 8px;
+}
+.bc-params-panel-body--controls .aib-dd-trigger,
+.bc-params-panel-body--controls .model-dropdown__trigger {
+    font-size: 12px;
+}
+
+/* 内联形态 —— 挂在提示词面板那一行的右边。
+   「默认参数：」这个小前缀告诉用户：这里改的是**默认值**，
+   每张卡片还能单独改。 */
+.bc-prompt-panel-params {
+    display: flex; align-items: center; gap: 8px;
+    margin-left: auto; flex-wrap: wrap;
+}
+.bc-prompt-panel-params .bc-params-panel-body { gap: 8px; }
+.bc-params-inline-label {
+    font-size: 11px; color: #94a3b8; white-space: nowrap;
+}
+
+/* ── 提示词面板（全局提示词 + 默认参数）────────────────────────
+   一个输入框 + 一个切换按钮 + 一行默认参数 —— 全在一块。
+
+   参数和提示词**合成一块**是刻意的：它们本来就是一起定的
+   （改比例的同时往往也在改措辞）。分成两块的话，用户改个参数
+   就可能把写好的提示词弄丢，还白占半屏。 */
+.bc-prompt-panel {
+    border: 1px solid #e2e8f0; border-radius: 14px; background: #fff;
+    padding: 12px; margin-bottom: 10px;
+}
+.bc-prompt-panel-head {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 8px; flex-wrap: wrap;
+}
+.bc-prompt-panel-title { font-size: 12px; font-weight: 700; }
+.bc-prompt-panel-hint { font-size: 11px; color: #94a3b8; }
+
+/* 模式切换 —— 两个用途，一个位置。 */
+.bc-prompt-modes {
+    display: inline-flex; gap: 2px; padding: 2px;
+    background: #f1f5f9; border-radius: 8px;
+}
+.bc-prompt-mode {
+    border: none; background: transparent; cursor: pointer;
+    font-size: 11px; font-weight: 600; color: #64748b;
+    padding: 3px 10px; border-radius: 6px;
+    font-family: inherit; line-height: 1.5;
+}
+.bc-prompt-mode:hover { color: #334155; }
+.bc-prompt-mode--on {
+    background: #fff; color: #0f172a;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .10);
+}
+
+/* 「改了但还没套用」—— 界面得说出来，不然用户以为下面的卡片
+   已经用上了新版本。 */
+.bc-prompt-dirty {
+    font-size: 11px; font-weight: 700; color: #b45309;
+    background: #fef3c7; border: 1px solid #fcd34d;
+    border-radius: 6px; padding: 1px 7px;
+}
+.bc-prompt-done {
+    font-size: 11px; color: #15803d;
+    background: #f0fdf4; border: 1px solid #bbf7d0;
+    border-radius: 6px; padding: 1px 7px;
+}
+
+/* 同步状态胶囊 ——
+ *
+ * 挂在「全局提示词与默认参数」面板头上。
+ *
+ * 为什么做成胶囊而不是脚注：用户真正要回答的问题是
+ * 「我现在改全局，会不会覆盖我手改过的卡片」。这个答案
+ * 必须**一眼可见**，不能藏在面板底部一行灰字里 —— 那样
+ * 扫视时必被忽略，然后用户就带着这个疑问去点「立即同步」。
+ *
+ * 三档：
+ *   --on   绿  实时同步中，全部卡片跟随
+ *   --warn 橙  实时同步中，但有卡片被保护
+ *   --off  灰  实时同步关闭
+ */
+.bc-sync-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; line-height: 1.5; white-space: nowrap;
+    border-radius: 999px; padding: 2px 9px;
+    border: 1px solid transparent;
+    cursor: default;
+}
+.bc-sync-pill--on {
+    color: #15803d; background: #ecfdf5;
+    border-color: #a7f3d0;
+}
+.bc-sync-pill--warn {
+    color: #b45309; background: #fffbeb;
+    border-color: #fde68a;
+}
+.bc-sync-pill--off {
+    color: #64748b; background: #f1f5f9;
+    border-color: #e2e8f0;
+}
+
+.bc-prompt-textarea {
+    width: 100%; box-sizing: border-box;
+    border: 1px solid var(--line, #e2e8f0); border-radius: 10px;
+    padding: 8px 10px; font-size: 12px; line-height: 1.6;
+    background: #fff; resize: vertical; min-height: 60px;
+    font-family: inherit; color: #0f172a;
+}
+.bc-prompt-textarea:focus {
+    outline: none; border-color: #a78bfa;
+    box-shadow: 0 0 0 3px rgba(167, 139, 250, .15);
+}
+.bc-prompt-textarea::placeholder { color: #cbd5e1; }
+
+.bc-prompt-panel-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-top: 8px; flex-wrap: wrap;
+}
+.bc-prompt-panel-note { font-size: 11px; color: #94a3b8; }
+.bc-prompt-panel-actions { display: flex; align-items: center; gap: 8px; }
+.bc-select--mini { padding: 4px 6px; font-size: 11px; max-width: 120px; }
+
+/* 提示词面板底部那条警告 —— 有卡片被单独改过时要说清楚
+   「它们为什么没跟上」，以及一键拉回去的路子。 */
+.bc-prompt-panel-note--warn {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    margin-top: 8px; padding: 6px 10px;
+    border-radius: 8px; background: #fffbeb;
+    border: 1px solid #fde68a; color: #92400e;
+}
+
+/* 「实时同步」开关 —— 一个小滑块，不是又一颗按钮。
+   开关的语义是「一个持续状态」，按钮的语义是「一次动作」——
+   用错控件，用户就得猜「按下去是开还是关」。 */
+.bc-switch {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; color: #64748b; cursor: pointer;
+    user-select: none;
+}
+.bc-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.bc-switch__track {
+    width: 26px; height: 15px; border-radius: 999px;
+    background: #cbd5e1; position: relative; transition: background .15s;
+    flex-shrink: 0;
+}
+.bc-switch__thumb {
+    position: absolute; top: 2px; left: 2px;
+    width: 11px; height: 11px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .25);
+    transition: transform .15s;
+}
+.bc-switch input:checked + .bc-switch__track { background: #6d28d9; }
+.bc-switch input:checked + .bc-switch__track .bc-switch__thumb {
+    transform: translateX(11px);
+}
+.bc-switch input:focus-visible + .bc-switch__track {
+    outline: 2px solid #a78bfa; outline-offset: 2px;
+}
+.bc-switch__label { font-weight: 600; }
+
+/* 提示词库入口行 ────────────────────────────────────────────
+   这一行只有一个入口（「+ 提示词库」）。变量按钮和模板曾经也在
+   这里，三种语义挤在一排同样重的按钮里；现在只留下「打开库」这
+   一个动作，配色也用画布自己的强调色（与输入框焦点、同步开关的
+   紫一致），不再像一排彩色工具按钮。 */
+.bc-var-row {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    margin-top: 6px;
+}
+.bc-var-btn {
+    border-radius: 7px; padding: 3px 8px; font-size: 11px; font-weight: 600;
+    cursor: pointer; transition: background .12s, border-color .12s;
+    font-family: inherit;
+}
+.bc-var-btn--lib {
+    background: #f5f3ff; border: 1px solid #ddd6fe; color: #6d28d9;
+}
+.bc-var-btn--lib:hover { background: #ede9fe; border-color: #c4b5fd; }
+
+/* 池子头部的「⋯」菜单 —— 低频入口收进去，点空白处收起。 */
+.bc-pool-more { position: relative; display: inline-flex; }
+.bc-pool-more__menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 30;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    min-width: 132px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    box-shadow: 0 12px 28px -8px rgba(15, 23, 42, .18);
+}
+.bc-pool-more.is-open .bc-pool-more__menu { display: flex; }
+.bc-pool-more__menu .bc-btn { justify-content: flex-start; text-align: left; }
+
+/* 提示词库下拉 —— 贴着按钮展开，里面用的是输入栏「我的提示词」
+   那套 ``.prompt-list-panel`` 样式（gallery.css）。这一层只负责定位。 */
+.bc-prompt-lib-layer {
+    position: fixed;
+    z-index: 960;
+    pointer-events: auto;
+}
+.bc-prompt-lib {
+    animation: bcPromptLibIn .14s ease-out;
+}
+@keyframes bcPromptLibIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* 隐藏的锚点 —— 「从图库选主图」这类入口从界面里搬走了，
+   但 id 还得留着（助手那边跳回来时要用）。 */
+.bc-hidden-anchor { display: none; }
+
+/* 卡片队列的小结行 —— 「共 N 张 · 几张跟随全局」。
+   同步状态写在**卡片区**上方，用户的视线正好在这儿。 */
+.bc-queue-head {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin: 0 0 8px; padding: 0 2px;
+}
+.bc-queue-title { font-size: 12px; font-weight: 700; color: #1f2937; }
+.bc-queue-summary { font-size: 11px; color: #94a3b8; }
+.bc-queue-legend {
+    display: flex; align-items: center; gap: 12px;
+    font-size: 11px; color: #94a3b8;
+}
+.bc-queue-legend__item { display: inline-flex; align-items: center; gap: 5px; }
+.bc-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.bc-dot--follow { background: #10b981; }
+.bc-dot--detached { background: #f59e0b; }
+
+/* ── 筛选 / 排序 / 搜索条 ─────────────────────────────────────── */
+
+/* 筛选条在**小结行里**（不另开一层）—— 卡片区上方的空间本来就紧，
+   6 列时卡片的提示词框已经被压扁了；再叠一层工具条，网格就被挤出
+   屏幕。同一行靠 flex 换行兜底：宽了就折一行，网格宽度不受影响。 */
+.bc-filter-group {
+    display: inline-flex; gap: 4px; flex-wrap: wrap;
+    margin-left: 8px; flex-shrink: 0;
+}
+/* 筛选组和排序组之间的分隔 —— 一颗竖线，扫一眼就知道是两组。 */
+.bc-filter-split {
+    width: 1px; align-self: stretch; background: #e2e8f0;
+    margin: 0 3px;
+}
+.bc-filter-chip {
+    border: 1px solid #e2e8f0; background: #fff; color: #64748b;
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    cursor: pointer; white-space: nowrap;
+}
+.bc-filter-chip:hover { border-color: #a78bfa; color: #7c3aed; }
+.bc-filter-chip.is-active {
+    background: #7c3aed; border-color: #7c3aed; color: #fff; font-weight: 700;
+}
+.bc-filter-search {
+    border: 1px solid #e2e8f0; border-radius: 999px; padding: 2px 10px;
+    font-size: 11px; color: #1f2937; min-width: 130px; max-width: 220px;
+    margin-left: 4px;
+}
+.bc-filter-search:focus { outline: none; border-color: #a78bfa; }
+
+/* ── 批量操作条 ───────────────────────────────────────────────── */
+
+/* 只在**有选中**的时候出现 —— 平时不占地方。 */
+.bc-batch-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: 0 0 8px; padding: 6px 10px;
+    background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 9px;
+}
+.bc-batch-count { font-size: 11px; font-weight: 700; color: #5b21b6; }
+
+/* 选择工具（全选 / 反选 / 清除）—— 放在小结行里，不另开一层。 */
+.bc-select-tools {
+    display: inline-flex; gap: 4px; margin-left: 8px; flex-shrink: 0;
+}
+
+/* ── 删除的后悔药 ─────────────────────────────────────────────── */
+
+.bc-undo-bar {
+    display: flex; align-items: center; gap: 10px;
+    margin: 8px 0 0; padding: 6px 10px;
+    background: #fffbeb; border: 1px solid #fcd34d; border-radius: 9px;
+    font-size: 11px; color: #92400e;
+}
+
+
+/* 参考图池 */
+.bc-refpool {
+    border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; padding: 12px;
+}
+.bc-refpool-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 10px; flex-wrap: wrap;
+}
+.bc-refpool-title { font-size: 12px; font-weight: 700; }
+.bc-refpool-actions { display: flex; align-items: center; gap: 8px; }
+.bc-refpool-body { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; }
+
+/* 组合公式 —— 「1 主图 × N 参考图 = N 张卡片」。
+   它把「谁跟谁配对」一次说清楚。之前池子里写「图2、图3」，
+   提示词里写「把图一换成图二」，两边说的不是一回事 ——
+   到了第 2 张卡，语义就自相矛盾了。 */
+.bc-pool-formula {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600;
+    padding: 3px 10px; border-radius: 999px;
+    background: #f5f3ff; border: 1px solid #ddd6fe; color: #5b21b6;
+    white-space: nowrap;
+}
+.bc-pool-formula__main { color: #6d28d9; }
+.bc-pool-formula__refs { color: #b45309; }
+.bc-pool-formula__cards { color: #047857; }
+.bc-pool-formula__op { color: #94a3b8; font-weight: 700; }
+
+/* 主图和参考队列之间的「×」—— 把「配对」这件事画出来。 */
+.bc-pool-op {
+    align-self: center; color: #cbd5e1; font-size: 15px; font-weight: 700;
+    flex-shrink: 0; user-select: none;
+}
+
+.bc-main-slot {
+    min-width: 140px; border: 1px solid #ddd6fe; background: #f5f3ff;
+    border-radius: 12px; padding: 8px;
+}
+.bc-main-slot--empty { border-style: dashed; display: flex;
+    flex-direction: column; justify-content: center; cursor: pointer; }
+.bc-main-slot--empty:hover { border-color: #a78bfa; background: #faf5ff; }
+.bc-slot-label { font-size: 11px; color: #6d28d9; font-weight: 700; margin-bottom: 6px; }
+/* 槽标题右边那句小注 —— 「所有卡片共用」这句话之前没有，
+   用户不知道主图是全局的还是这一张卡的。 */
+.bc-slot-sub {
+    display: block; font-size: 10px; font-weight: 500; color: #a78bfa;
+    margin-top: 1px;
+}
+.bc-slot-hint { font-size: 11px; color: #94a3b8; }
+/* 空主图槽里的两个入口 —— 「从图库挑」/「上传」。 */
+.bc-slot-actions { display: flex; gap: 6px; margin-top: 8px; }
+.bc-slot-img { width: 100%; height: 92px; object-fit: contain; background: #fff;
+    border-radius: 8px; border: 1px solid #e2e8f0; }
+.bc-slot-clear {
+    position: absolute; top: 4px; right: 4px; border: none; background: #0006;
+    color: #fff; border-radius: 50%; width: 18px; height: 18px; cursor: pointer;
+    font-size: 10px; line-height: 1;
+}
+.bc-main-slot { position: relative; }
+.bc-plus {
+    align-self: center; color: #cbd5e1; font-size: 18px; font-weight: 700;
+    border: 1px dashed #cbd5e1; background: #fff; border-radius: 50%;
+    width: 32px; height: 32px; line-height: 1; cursor: pointer; flex-shrink: 0;
+}
+.bc-plus:hover { color: #6d28d9; border-color: #a78bfa; background: #faf5ff; }
+.bc-ref {
+    position: relative; min-width: 140px; border: 1px solid #fde68a;
+    background: #fffbeb; border-radius: 12px; padding: 8px;
+}
+.bc-ref-code {
+    display: inline-block; font-size: 10px; font-weight: 700; color: #92400e;
+    background: #fbbf24; border-radius: 5px; padding: 1px 6px; margin-bottom: 6px;
+}
+/* 参考图卡的头 —— 左边「图N」，右边「→ 卡片 #N」。
+   这一行是**编号与配对关系的唯一出口** —— 用户扫一眼就知道
+   这张参考图会配出哪一张卡。 */
+.bc-ref-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 4px; margin-bottom: 6px;
+}
+.bc-ref-head .bc-ref-code { margin-bottom: 0; }
+.bc-ref-target {
+    font-size: 10px; font-weight: 700; color: #a16207;
+    background: #fef3c7; border-radius: 5px; padding: 1px 5px;
+    white-space: nowrap;
+}
+.bc-ref-code--alt {
+    background: #ede9fe; color: #6d28d9; margin: 4px 0 0;
+    display: inline-block;
+}
+
+/* 末尾的「添加参考图」大卡槽 —— 取代右上角那排按钮。
+   它跟参考图**一样大**、位置固定在队列末尾 —— 想加图，
+   眼睛往右一移就到了。 */
+.bc-add-slot {
+    min-width: 140px; border: 2px dashed #cbd5e1; border-radius: 12px;
+    background: #f8fafc; padding: 10px 8px;
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 4px; text-align: center;
+    color: #94a3b8; cursor: default;
+    transition: border-color .15s, background .15s, color .15s;
+}
+.bc-add-slot:hover {
+    border-color: #a78bfa; background: #faf5ff; color: #6d28d9;
+}
+.bc-add-slot__icon {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: #fff; border: 1px solid #e2e8f0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 700; color: #a78bfa;
+}
+.bc-add-slot:hover .bc-add-slot__icon { border-color: #a78bfa; }
+.bc-add-slot__title { font-size: 11px; font-weight: 700; }
+.bc-add-slot__hint { font-size: 10px; color: #94a3b8; line-height: 1.4; }
+.bc-add-slot__actions { display: flex; gap: 5px; margin-top: 5px; }
+.bc-ref-img { width: 100%; height: 92px; object-fit: cover; border-radius: 8px; }
+
+/* A+ 长版式的竖排样式已经删掉了 ——
+   入库之后放到画布里，图一律走**横向缩略图**排列（``.bc-ref``）。
+   竖排长条在画布里占地方太大，用户要的是一眼扫过整池参考图。
+   竖着的 A+ 长版式仍然在**图库助手**的卡片里保留 —— 那边用户看的
+   就是「这一条版式长什么样」，需要还原版式。 */
+.bc-ref-label { display: block; font-size: 10px; color: #78350f; margin-top: 5px; }
+.bc-ref-del {
+    position: absolute; top: 5px; right: 5px; border: none; background: #0006;
+    color: #fff; border-radius: 50%; width: 18px; height: 18px; cursor: pointer;
+    font-size: 10px; line-height: 1;
+}
+/* 每一格参考图底下的按钮行 —— 「从图库挑」/「上传」。
+   跟基准主图用的是**同一套** ``.bc-slot-actions`` —— 两边的操作
+   长得一样，用户扫一眼就知道怎么用。
+   默认**收起**：一池子图时，每格都常驻一排按钮会把图本身淹没。
+   悬停 / 键盘聚焦时才出现。 */
+.bc-ref-actions {
+    margin-top: 6px; gap: 4px;
+    opacity: 0; pointer-events: none;
+    transition: opacity .12s ease;
+}
+.bc-ref:hover .bc-ref-actions,
+.bc-ref:focus-within .bc-ref-actions,
+.bc-ref:focus .bc-ref-actions {
+    opacity: 1; pointer-events: auto;
+}
+
+/* 拖动排序 —— 拿起来的那格半透明，落点那格描边。 */
+.bc-ref.is-dragging { opacity: .45; }
+.bc-ref.is-drop-target,
+.bc-card-pair__wrap.is-drop-target,
+.bc-card-pair__btn.is-drop-target,
+.bc-card-pair__add.is-drop-target {
+    border-color: #8b5cf6;
+    box-shadow: 0 0 0 2px #ddd6fe;
+}
+/* 把文件拖进池子时，整块池子给一点反馈。 */
+.bc-refpool.is-drop-active {
+    outline: 2px dashed #a78bfa;
+    outline-offset: -4px;
+    background: #faf5ff;
+}
+
+/* 大图预览 —— 一层暗色底，点空白或 Esc 关掉。 */
+.bc-image-preview {
+    position: fixed; inset: 0; z-index: 970;
+    background: rgba(15, 23, 42, .72);
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+}
+.bc-image-preview img {
+    max-width: 92vw; max-height: 88vh;
+    border-radius: 12px; background: #fff;
+    box-shadow: 0 24px 60px -12px rgba(0, 0, 0, .45);
+}
+.bc-image-preview__close {
+    position: absolute; top: 16px; right: 16px;
+    width: 32px; height: 32px; border-radius: 50%;
+    border: none; cursor: pointer;
+    background: rgba(255, 255, 255, .9); color: #334155;
+    font-size: 14px; line-height: 1;
+}
+
+/* 卡片区的**区域根节点** —— 只用来给 ``renderRegions(['cards'])``
+   定位，不参与视觉。
+
+   ``display: contents`` 让这一层在布局上**消失** —— 它的子节点
+   （小结行 / 批量条 / 网格）直接参与 ``.batch-canvas`` 那个 flex
+   column 的排布，间距和顺序与没有这层包裹时完全一致。
+
+   没有它的话区域级渲染找不到 ``[data-bc-region="cards"]``，
+   每次都会**再插一份**卡片区进画布。 */
+.bc-cards-region { display: contents; }
+
+/* 卡片 —— 紧凑竖卡网格。
+   一屏多卡是这一版的核心：预览区固定 3:4 竖屏，卡片之间的
+   横向留白收窄，提示词框直接内嵌在卡里。 */
+.bc-cards {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    /* 每张卡的预览框比例可能不一样（1:1 / 16:9 / 9:16 …）——
+       别把矮的卡拉到跟高的一样高，否则下面留一大片空白。 */
+    align-items: start;
+}
+.bc-cards--cols3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bc-cards--cols4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bc-cards--cols5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.bc-cards--cols6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.bc-card {
+    border: 1px solid #e2e8f0; border-radius: 12px; background: #fff;
+    padding: 8px; display: flex; flex-direction: column; gap: 7px;
+    min-width: 0; container-type: inline-size;
+    transition: border-color .15s, box-shadow .15s;
+
+    /* ── 网格虚拟化（CSS 层）────────────────────────────────
+     *
+     * ``content-visibility: auto`` 让浏览器**跳过**屏外卡片的
+     * 渲染、布局和绘制 —— 只在卡片滚进视口时才真正画一遍。
+     *
+     * 一张画布可能有**几百张**卡。没有这一行，每张卡都要参与
+     * 布局（而且每张卡里有 SVG 进度环、有好几张图），滚动起来
+     * 会明显卡。
+     *
+     * ``contain-intrinsic-size`` 给「还没算过尺寸」的卡片一个
+     * **占位尺寸** —— 否则浏览器不知道该给它留多少地方，滚动条
+     * 会随着卡片进场一格一格地跳。
+     *
+     * 3:4 的预览框 + 上下两块（提示词 + 底栏），大约 420px 高。
+     * 宽度是 1fr —— 由列数决定。
+     */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 200px auto 230px;
+}
+.bc-card:hover { border-color: #a78bfa; box-shadow: 0 4px 14px #7c3aed1a; }
+.bc-card--generating { border-color: #fbbf24; box-shadow: 0 0 0 3px #fbbf2422; }
+.bc-card--completed { border-color: #6ee7b7; }
+.bc-card--failed    { border-color: #fca5a5; }
+/* 「已独立微调」的卡 —— 琥珀色的边框 + 一圈淡光。
+   它在视觉上跟「跟随全局」的卡**分得开** —— 用户一眼就知道
+   哪几张卡不在全局的管辖范围内。 */
+.bc-card--detached {
+    border-color: #fcd34d; box-shadow: 0 0 0 3px #fef3c780;
+}
+.bc-card-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0;
+}
+.bc-card-no {
+    font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700;
+    background: #0f172a; color: #fff; border-radius: 5px; padding: 1px 5px;
+    flex-shrink: 0;
+}
+.bc-card-meta {
+    display: flex; flex: 1; flex-wrap: wrap; gap: 4px; align-items: center;
+    min-width: 0;
+}
+.bc-card-pairing {
+    font-size: 11px; color: #6d28d9; font-weight: 700; flex: 1 0 max-content;
+    max-width: 100%; overflow-wrap: anywhere;
+}
+/* 按卡片实际宽度换行，兼顾助手和工作区侧栏开合。 */
+@container (max-width: 280px) {
+    .bc-card-meta { order: 1; flex-basis: 100%; }
+    .bc-card-move { margin-left: auto; }
+    .bc-card-sync--detached { max-width: 100%; flex-wrap: wrap; }
+    .bc-card-head .bc-icon-btn { min-width: 19px; min-height: 20px; }
+}
+@container (max-width: 148px) {
+    .bc-card-head { column-gap: 3px; }
+    .bc-card-head .bc-icon-btn { min-width: 16px; }
+}
+
+/* ── 编排：拖拽手柄 / 选择框 / 顺序按钮 ────────────────────────── */
+
+/* 拖拽手柄 —— 只有它能拖。
+ *
+ * 拖不动的理由要写清楚：整张卡上有 textarea、悬浮预览、一堆按钮，
+ * 整卡可拖的话用户想选一段提示词文字就变成拖卡片。
+ */
+.bc-card-grip {
+    cursor: grab; color: #cbd5e1; font-size: 13px; line-height: 1;
+    flex-shrink: 0; padding: 0 1px; user-select: none;
+    -webkit-user-select: none;
+}
+.bc-card-grip:hover { color: #7c3aed; }
+.bc-card-grip:active { cursor: grabbing; }
+
+/* 多选框 —— 勾上就进「已选」集合。 */
+.bc-card-check {
+    display: inline-flex; align-items: center; flex-shrink: 0;
+    cursor: pointer; line-height: 1;
+}
+.bc-card-check input {
+    width: 13px; height: 13px; margin: 0; cursor: pointer;
+    accent-color: #7c3aed;
+}
+
+/* 「已选中」的卡 —— 边框变紫，跟「跟随全局」的琥珀色区分开。 */
+.bc-card--selected {
+    border-color: #7c3aed; box-shadow: 0 0 0 3px #7c3aed22;
+}
+/* 正在被拖的那张卡 —— 变淡，让用户知道它「离开了原来的位置」。 */
+.bc-card.is-dragging { opacity: .4; }
+/* 拖拽悬停的目标卡 —— 左边一道紫线，示意「插到这里」。 */
+.bc-card.is-drop-target { border-left: 3px solid #7c3aed; }
+
+/* 上移 / 下移 —— 拖拽之外的备选入口。
+ *
+ * HTML5 拖拽在触控设备上**不触发**。只给拖拽的话，平板用户
+ * 永远排不了序。
+ */
+.bc-card-move { display: inline-flex; gap: 1px; flex-shrink: 0; }
+.bc-icon-btn--tiny { font-size: 10px; line-height: 1; padding: 0 3px; }
+.bc-icon-btn--tiny:hover { color: #7c3aed; }
+
+/* 「跟随全局」/「已独立微调」—— 卡片上最重要的一个状态。
+ *
+ * 之前卡片上**没有任何东西**告诉用户「这张卡跟着全局吗」。
+ * 用户改了一句全局提示词，看到下面一半卡片变了、一半没变，
+ * 只能靠猜。
+ */
+.bc-card-sync {
+    font-size: 10px; font-weight: 700; flex-shrink: 0;
+    border-radius: 5px; padding: 1px 6px; white-space: nowrap;
+    font-family: inherit; line-height: 1.6;
+}
+.bc-card-sync--follow {
+    color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0;
+    cursor: default;
+}
+.bc-card-sync--detached {
+    color: #92400e; background: #fffbeb; border: 1px solid #fcd34d;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+}
+.bc-card-sync--detached:hover { background: #fef3c7; }
+/* 「恢复同步」是按钮里的第二段 —— 跟状态用不同的颜色，
+   一眼就知道哪一半可以点。 */
+.bc-card-sync__undo {
+    color: #6d28d9; text-decoration: underline; font-weight: 700;
+}
+.bc-card-size {
+    font-size: 10px; color: #94a3b8; flex-shrink: 0;
+}
+.bc-icon-btn { border: none; background: none; color: #94a3b8; cursor: pointer;
+    padding: 0 2px; flex-shrink: 0; font-size: 11px; }
+.bc-icon-btn:hover { color: #ef4444; }
+
+/* 预览区 —— 宽高比由 JS 按这张卡选的比例写成内联 ``aspect-ratio``。
+   这里只给个兜底（比例算不出来时的 3:4）。 */
+.bc-card-preview {
+    position: relative; width: 100%; aspect-ratio: 3 / 4;
+    border-radius: 9px; overflow: hidden; background: #f8fafc;
+    border: 1px solid #eef2f7;
+}
+.bc-card-preview__img {
+    width: 100%; height: 100%; display: block;
+    /* 图和框的比例是一样的 —— 用 ``contain`` 保证整张图**完整**可见，
+       绝不裁掉一块（用户要看的就是"出来的东西长什么样"）。 */
+    object-fit: contain;
+    background: #f8fafc;
+}
+/* 「待生成」占位 —— **背景直接复用生成中那张进度卡的**
+   （``.cgc``：暖琥珀底 + 光晕 + 扫光 + 点阵网格）。
+
+   两张卡长得一样，用户才觉得「这是同一个流程里的两张卡」，
+   而不是两种不同的界面元素。所以这里挂的是 ``.cgc`` 那几个类，
+   样式来自 ``gallery.css`` —— 那边改了这边自动跟着变。
+
+   ``.cgc`` 自带 ``border-radius: 18px`` 和自己的边框 —— 但它在这里
+   是**卡片的预览区内部**，得铺满，所以把圆角和边框去掉，
+   交给外层 ``.bc-card-preview`` 的 ``overflow: hidden`` 裁。
+
+   底色**不要**斜纹 —— 斜纹是「没内容」的信号，而这里恰恰是
+   「马上要有内容」的状态。背景交给 ``.cgc`` 的暖琥珀渐变。
+
+   注意这里**不能**写 ``background`` —— 元素上同时挂着 ``.cgc``，
+   它的暖琥珀底就是这个元素的背景。``batch-canvas.css`` 在
+   ``gallery.css`` **之后**加载（gallery.html 的 link 顺序），
+   所以这里写任何 ``background`` 都会把 ``.cgc`` 的底色盖掉。
+   要改就只改圆角 / 边框 / 阴影，背景一个字都别碰。 */
+.bc-card-preview__pending {
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 0; padding: 0; text-align: center;
+    color: #1f2937;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+/* 占位里的内容层 —— 跟进度卡的结构一致（``.cgc__surface``）。 */
+.bc-card-preview__pending .cgc__surface {
+    width: 100%; height: 100%;
+    padding: 12px 10px 16px; gap: 6px;
+}
+/* 图标 + 一句状态 + 一个下一步。
+   它得让用户一眼看出「这张卡在等什么」，而不是以为界面卡住了。 */
+.bc-card-pending__icon {
+    color: #d97706; display: flex; align-items: center; justify-content: center;
+}
+.bc-card-pending__title {
+    font-size: 12px; font-weight: 700; color: #1f2937;
+}
+.bc-card-pending__hint {
+    font-size: 10px; color: rgba(55, 65, 81, 0.75); line-height: 1.5; max-width: 90%;
+}
+/* 出图之后 —— 点一下打开图库那张大图灯箱。
+   悬停时右下角冒一个放大镜，明说"能点开"。 */
+.bc-card-preview__img[data-preview-image] { cursor: zoom-in; }
+.bc-card-preview__zoom {
+    position: absolute; right: 6px; bottom: 6px; z-index: 2;
+    width: 24px; height: 24px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: #0f172ae6; color: #fff;
+    opacity: 0; transition: opacity .15s;
+    pointer-events: none;
+}
+.bc-card-preview:hover .bc-card-preview__zoom { opacity: 1; }
+
+/* 卡片里的模型 / 参数选择器 —— 和顶部生成参数栏同款，
+   只是卡片窄，尺寸要收一收。 */
+.bc-card-picker {
+    display: flex; align-items: center; gap: 4px; min-width: 0;
+}
+.bc-card-picker .model-dropdown__trigger--minimal {
+    /* 卡片只有 ~230px 宽 —— 顶栏那个尺寸放不下。 */
+    padding: 2px 5px; gap: 3px; min-width: 0;
+}
+.bc-card-picker .model-dropdown__code {
+    font-size: 10px; max-width: 54px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-card-picker .aib-dd-trigger--param {
+    padding: 2px 5px; min-width: 0; flex: 1;
+}
+.bc-card-picker .aib-dd-trigger--param .aib-dd-trigger__label {
+    font-size: 10px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-card-picker .aib-dd-trigger--param .aib-dd-trigger__chevron { flex-shrink: 0; }
+.bc-card-picker .bc-card-size { margin-left: auto; }
+
+/* 卡片里的进度卡 —— 图库那张同款（``.cgc``）。
+   组件是同一个（``progress-card.js``），只是被塞进了卡片的预览区，
+   所以尺寸相关的规则要按卡片改写一遍。 */
+.bc-card-progress {
+    position: absolute; inset: 0; z-index: 1;
+}
+.bc-card-progress .cgc {
+    width: 100%; height: 100%;
+    /* 卡片预览区固定 3:4 —— 不让组件自己的 aspect-ratio 抢。 */
+    aspect-ratio: auto !important;
+    border-radius: 0; border: none;
+    box-shadow: none;
+}
+.bc-card-progress .cgc__surface {
+    min-height: 0; padding: 12px 10px 16px; gap: 6px;
+}
+.bc-card-progress .cgc__prompt { display: none; }
+.bc-card-progress .cgc .tqd__ring { width: 46px; height: 46px; }
+.bc-card-progress .cgc .tqd__percentage { font-size: 12px; }
+.bc-card-progress .cgc__status { font-size: 10px; }
+/* 失败详情块在窄卡片里太挤 —— 保留报错文案和 ID，藏掉详情链接。 */
+.bc-card-progress .cgc__error-link { display: none; }
+.bc-card-progress .cgc__error { font-size: 10px; }
+.bc-card-progress .cgc__actions { padding: 0 10px 10px; }
+.bc-card-progress .cgc__action { font-size: 10px; padding: 3px 8px; }
+/* 卡片预览区上那个「主图1 + 参考图」的浮层在进度卡之上。 */
+.bc-card-preview .bc-card-pair { z-index: 3; }
+
+/* 配对浮层 —— 左下角「主图1 + 参考图N」。
+   这条是**可增删的缩略图条** —— 主图占第 1 个槽，后面跟着这张卡
+   自己绑的 N 张参考图，末尾还有一个「+」空槽用来加新的参考图。
+   每一颗缩略图都是**按钮** —— 点哪颗换哪张（这张卡自己的绑定，
+   不影响参考图池里那一份）。 */
+.bc-card-pair {
+    position: absolute; left: 6px; bottom: 6px;
+    display: flex; align-items: center; gap: 4px;
+    /* 参考图可能有好几张 —— 窄卡片里放不下就换行，别把预览图盖住。 */
+    flex-wrap: wrap;
+    max-width: calc(100% - 12px);
+    background: #0f172ae6; border-radius: 7px; padding: 3px 5px;
+}
+.bc-card-pair__btn {
+    border: none; background: none; padding: 0; cursor: pointer;
+    display: block; border-radius: 4px; line-height: 0;
+}
+.bc-card-pair__btn:hover { outline: 2px solid #a78bfa; outline-offset: 1px; }
+/* 每颗缩略图角上的「图1 / 图2」标签 —— 用户一眼就知道
+ * 提示词里的「@图1」「@图2」指的是**哪张图**。
+ * 颜色跟池子里的编号徽章一致（靛蓝 = 基准主图，琥珀 = 参考图）。 */
+.bc-card-pair__slot { position: relative; display: block; line-height: 0; }
+.bc-card-pair__tag {
+    position: absolute; right: 0; bottom: 0;
+    font-size: 9px; font-weight: 700; font-style: normal;
+    line-height: 1; padding: 1px 3px; border-radius: 3px 0 0 0;
+    pointer-events: none;
+}
+.bc-card-pair__tag--main { background: #6366f1; color: #fff; }
+.bc-card-pair__tag--ref { background: #fbbf24; color: #1f2937; }
+/* 缩略图放大了一点 —— 18px 看不清画的是什么，
+ * 而这两张图恰恰是用户要照着看的（主图 = 版式，参考图 = 内容）。
+ *
+ * 槽位多了要放得下，缩到 26px —— 30px × 5 张在窄卡片里根本排不开。 */
+.bc-card-pair__main, .bc-card-pair__ref {
+    width: 26px; height: 26px; object-fit: cover; border-radius: 4px;
+    background: #334155; display: block;
+}
+.bc-card-pair__main--none, .bc-card-pair__ref--none {
+    border: 1px dashed #64748b; background: transparent;
+}
+/* 末尾的「+」空槽 —— 给这张卡**加**参考图。
+ *
+ * 它跟缩略图一样大，虚线边框，一眼就知道「这里还能加」。
+ * 点一下开图库弹层（可多选），按住 Shift / 右键则是上传本地图片。 */
+.bc-card-pair__add {
+    width: 26px; height: 26px;
+    display: grid; place-items: center;
+    border: 1px dashed #64748b; border-radius: 4px;
+    background: transparent; color: #cbd5e1;
+    font-size: 15px; line-height: 1; font-weight: 700;
+    cursor: pointer; padding: 0;
+    font-family: inherit;
+}
+.bc-card-pair__add:hover {
+    border-color: #a78bfa; color: #fff; background: #334155;
+}
+
+/* 缩略图角上的**删除按钮** —— 把这张卡上的主图 / 参考图摘掉。
+   跟输入栏那排参考图的删除按钮是同一套做法（悬浮才显形 +
+   挂在右上角），免得缩略图上常年挂着一个 ✕ 抢注意力。
+
+   它是缩略图按钮的**兄弟**（按钮套按钮是非法 HTML，浏览器解析时
+   会把它拆开），所以定位挂在 ``.bc-card-pair__wrap`` 上。 */
+.bc-card-pair__wrap {
+    position: relative;
+    display: block;
+    line-height: 0;
+}
+.bc-card-pair__del {
+    position: absolute; top: -5px; right: -5px;
+    width: 14px; height: 14px;
+    display: grid; place-items: center;
+    padding: 0; border: none; border-radius: 50%;
+    background: rgba(0, 0, 0, .6); color: #fff;
+    font-size: 9px; line-height: 1; font-weight: 700;
+    cursor: pointer; opacity: 0;
+    transition: opacity .15s ease, background .15s ease, transform .15s ease;
+    z-index: 4;
+    backdrop-filter: blur(4px);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
+}
+.bc-card-pair__wrap:hover .bc-card-pair__del { opacity: 1; }
+.bc-card-pair__del:hover { background: #EF4444; transform: scale(1.15); }
+
+/* 缩略图的**悬浮大图预览** —— 和输入栏那排参考图一模一样。
+   节点挂在 `<body>` 上（position: fixed）—— 画布卡片区有
+   overflow 裁剪，挂在卡片里面会被切掉。 */
+.bc-card-pair__hover {
+    position: fixed;
+    z-index: 99999;
+    pointer-events: none;
+    border-radius: 8px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, .25);
+    overflow: hidden;
+    background: #fff;
+    padding: 4px;
+    transform: translate(-50%, -100%);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity .15s ease;
+}
+.bc-card-pair__hover--visible {
+    opacity: 1;
+    visibility: visible;
+}
+/* 图库灯箱打开时，画布这一层的浮层要退场。
+   灯箱是 z-index: 200 的全屏层，而这些浮层（悬浮预览 99999、历史菜单
+   10050、画布自己的大图预览 970）都比它高 —— 不压住的话它们会浮在
+   灯箱上面。挑图遮罩 / 确认框是有意压在灯箱上的模态，保持原样。 */
+body.lightbox-open .bc-card-pair__hover,
+body.lightbox-open .bc-card-history-wrap,
+body.lightbox-open .bc-image-preview {
+    display: none !important;
+}
+.bc-card-pair__hover img {
+    max-width: 300px;
+    max-height: 300px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+}
+
+/* 内嵌提示词框。 */
+.bc-prompt {
+    width: 100%; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 7px;
+    font-size: 12px; line-height: 1.6; resize: vertical; background: #f8fafc;
+    min-height: 52px; font-family: inherit;
+}
+.bc-prompt:focus { outline: none; background: #fff; border-color: #a78bfa; }
+.bc-prompt--expanded { min-height: 72px; background: #fff; }
+
+/* 提示词的**折叠摘要** —— 提示词在卡上只出现一次。
+ *
+ * 之前同一句话在卡上出现三遍（左上角黑条 / 输入框 / 底栏），
+ * 三处都可能过期，用户根本不知道哪一处是准的。
+ *
+ * 现在默认只留这一行摘要，点一下就地展开成输入框。
+ * 摘要**只是提示词的第一行** —— 不是第二份内容。
+ */
+.bc-prompt-summary {
+    width: 100%; border: 1px solid #e2e8f0; border-radius: 8px;
+    padding: 7px 8px; font-size: 11px; line-height: 1.5;
+    background: #f8fafc; color: #334155; cursor: pointer;
+    min-height: 34px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; box-sizing: border-box;
+    transition: background .15s, border-color .15s;
+}
+.bc-prompt-summary:hover { background: #fff; border-color: #a78bfa; }
+.bc-prompt-summary--empty { color: #94a3b8; font-style: italic; }
+.bc-prompt-summary__more { color: #94a3b8; }
+
+/* 三行正文，另计上下内边距和边框。 */
+.bc-prompt--compact {
+    height: calc(3lh + 8px); overflow: hidden;
+    resize: none; padding-block: 3px;
+}
+.bc-prompt--compact:focus { height: auto; min-height: 72px; resize: vertical; }
+
+/* 卡片头上的状态胶囊 —— 只说状态，不重复提示词。
+ *
+ * 之前那个黑条上写的是卡片标题（也就是提示词的第一行），
+ * 于是同一句话在卡上出现了三遍，用户不知道哪一处是准的。 */
+.bc-card-status {
+    position: absolute; top: 6px; left: 6px; z-index: 4;
+    background: #0f172acc; color: #fff; border-radius: 6px;
+    padding: 2px 7px; font-size: 10px; font-weight: 700;
+    backdrop-filter: blur(2px);
+}
+.bc-card-status--done { background: #10b981; }
+.bc-card-status--run { background: #6366f1; }
+.bc-card-status--fail { background: #ef4444; }
+/* 未保存 / 重复未提交角标 —— 保存失败与重复拒绝必须逐卡可见。 */
+.bc-card-badge {
+  flex: 0 0 auto; border-radius: 999px; padding: 1px 7px;
+  font-size: 10px; font-weight: 700; line-height: 1.6; cursor: pointer;
+  border: 1px solid transparent;
+}
+.bc-card-badge--unsaved { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+.bc-card-badge--dup { background: #fee2e2; color: #991b1b; border-color: #ef4444; cursor: default; }
+.bc-card--unsaved { outline: 2px dashed #f59e0b; outline-offset: -2px; }
+.bc-card--dup-rejected { outline: 2px solid #ef4444; outline-offset: -2px; }
+/* 网格末尾落区 —— 拖到此处放到最后一张之后。 */
+.bc-drop-end {
+  border: 1.5px dashed #94a3b8; border-radius: 10px; color: #64748b;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 64px; font-size: 12px; font-weight: 600;
+}
+.bc-drop-end.is-drop-target { border-color: #7c3aed; color: #7c3aed; background: #ede9fe; }
+/* 部分完成（「已出图 3/4」）—— 琥珀色。
+ *
+ * 绿色是「全好了」，琥珀是「好了但还差几张」—— 用户一眼能分出
+ * 「这一张还在跑」和「这一张彻底好了」。 */
+.bc-card-status--partial { background: #f59e0b; }
+
+/* 一张卡的**多个结果** —— 一张主图 + 一个「历史」按钮。
+ *
+ * 预览区**始终是一张大图**。多出来的结果收在「历史」菜单里，
+ * 需要时再翻。
+ *
+ * 为什么不是横排小格：大图预览的职责是「看清主体」。切成 2×2 之后
+ * 每张只剩几十像素 —— 那不叫预览，叫缩略图墙。而且备选的结果
+ * 默认不该抢主视觉：用户大多数时候只关心「这一张长什么样」。
+ *
+ * 想横向比较？图库才是干这个的（那边有网格、筛选、评分）。画布是
+ * **编排**的地方，不是看图的地方。 */
+.bc-card-history-btn {
+    position: absolute; top: 6px; right: 6px; z-index: 4;
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border: 0; border-radius: 6px;
+    background: #0f172ae0; color: #fff;
+    font-size: 10px; font-weight: 700; font-family: inherit;
+    cursor: pointer; line-height: 1.6;
+    backdrop-filter: blur(2px);
+    transition: background .15s;
+}
+.bc-card-history-btn:hover { background: #0f172a; }
+.bc-card-history-btn svg { flex-shrink: 0; }
+/* 只有一张结果 —— 按钮还在原地，但置灰、点不动。
+ *
+ * 为什么不藏起来：位置和含义不该随结果数变化。重新生成出第二张时
+ * 它该在原地亮起来，而不是凭空冒出来。
+ * ``:hover`` 规则要一起压掉，否则鼠标移上去又变成可点的样子。 */
+.bc-card-history-btn--disabled,
+.bc-card-history-btn--disabled:hover {
+    background: #94a3b8cc; cursor: default;
+}
+
+/* 历史菜单 —— 挂在 ``<body>`` 上（``position: fixed``）。
+ *
+ * 为什么不在卡片里：画布的卡片区有 ``overflow: hidden``，挂在里面
+ * 会被裁掉。
+ *
+ * 层级 **10050** —— 跟历史弹窗的悬浮预览同一层：高过画布自己的
+ * 遮罩（9000），但**低过**确认对话框（``.skp-prompt``，20050）。
+ * 菜单要是盖在对话框上面，确认框的按钮就点不到了。 */
+.bc-card-history-wrap {
+    position: fixed; z-index: 10050;
+    display: none;
+}
+.bc-card-history-wrap--open { display: block; }
+.bc-card-history {
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+    padding: 8px; min-width: 190px; max-width: 280px;
+}
+.bc-card-history__head {
+    font-size: 10px; font-weight: 700; color: #64748b;
+    padding: 0 2px 6px;
+}
+.bc-card-history__grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+}
+/* 缩略图 —— **悬浮可放大**，点击开灯箱。 */
+.bc-card-history__thumb {
+    position: relative; border: 0; padding: 0; margin: 0;
+    background: #eef2f7; border-radius: 5px; overflow: hidden;
+    cursor: zoom-in; aspect-ratio: 1 / 1; display: block;
+}
+.bc-card-history__thumb img {
+    width: 100%; height: 100%; display: block; object-fit: cover;
+}
+.bc-card-history__thumb:hover { outline: 2px solid #6366f1; outline-offset: -2px; }
+/* 角标 —— 第几张。 */
+.bc-card-history__no {
+    position: absolute; left: 2px; bottom: 2px;
+    background: #0f172acc; color: #fff; border-radius: 4px;
+    padding: 0 4px; font-size: 9px; font-weight: 700;
+    font-style: normal; line-height: 1.5;
+}
+
+.bc-card-foot {
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+}
+/* 底栏左边那行 —— **状态说明**，不是卡片标题。
+ *
+ * 卡片标题就是提示词的第一行（后端从提示词里截的），放这儿等于
+ * 把同一句话又印了一遍 —— 「提示词在卡上只出现一次」就破功了。
+ * 现在它说的是这张卡**现在什么状态、下一步该干什么**。 */
+.bc-card-state {
+    font-size: 10px; color: #94a3b8; flex: 1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-card-title {
+    font-size: 11px; font-weight: 700; color: #1e293b; flex: 1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-btn--mini {
+    border: 1px solid #ddd6fe; background: #f5f3ff; color: #6d28d9;
+    border-radius: 8px; padding: 3px 8px; font-size: 10px; font-weight: 700;
+    cursor: pointer; flex-shrink: 0;
+}
+.bc-btn--mini:hover { background: #ede9fe; border-color: #a78bfa; }
+.bc-btn--mini.is-active { background: #6d28d9; color: #fff; border-color: transparent; }
+.bc-btn--mini:disabled { opacity: .55; cursor: not-allowed; }
+.bc-cols-switch { display: flex; align-items: center; gap: 4px; }
+
+/* 池子同步状态胶囊 */
+.bc-pool-sync {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px; font-weight: 700; color: #94a3b8;
+    background: #f1f5f9; border-radius: 999px; padding: 3px 9px;
+    white-space: nowrap;
+}
+.bc-pool-sync.is-on { color: #6d28d9; background: #ede9fe; }
+/* 前面那个小圆点用 CSS 画 —— 用 ● / ○ 字符的话，字体缺字形
+   时会掉成豆腐块（乱码），CSS 圆点任何机器上都一样。 */
+.bc-pool-sync__dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: currentColor;
+    opacity: .45;
+}
+.bc-pool-sync.is-on .bc-pool-sync__dot { opacity: 1; }
+
+/* 参考图选中态 —— 没勾上的不参与批量生成。 */
+.bc-ref.is-off { opacity: .45; border-style: dashed; }
+.bc-ref { cursor: pointer; }
+.bc-ref-check {
+    position: absolute; bottom: 5px; left: 5px;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #6d28d9; color: #fff; font-size: 10px;
+    display: flex; align-items: center; justify-content: center;
+}
+
+.bc-empty { padding: 40px; text-align: center; color: #94a3b8; font-size: 13px; }
+.bc-empty-title { font-size: 13px; font-weight: 700; color: #64748b; margin-bottom: 6px; }
+.bc-empty-sub { font-size: 12px; color: #94a3b8; line-height: 1.7; max-width: 420px;
+    margin: 0 auto; }
+
+/* ═══════════════════════════════════════════════════════════════
+   历史画布 —— 工具栏上的触发器 + 下拉弹窗
+
+   样式**跟项目的下拉浮层走**（``.aib-dd``）—— 那套是输入栏
+   和批量画布共用的「模型选择 / 生成参数 / 数量」下拉，用户已经
+   熟悉了。所以这里用的是同一套 ``itu-*`` 调色板（中性灰 + 橙色
+   强调），不是画布自己那套 slate / 紫色。
+
+   规则：凡是**浮层内部**的样式，都跟 ``.aib-dd`` 的约定对齐 ——
+     * 标题行  → ``.aib-dd__header``（浅灰底 + 底部细线）
+     * 行      → ``.aib-dd__item``（圆角 6px、悬停浅灰底）
+     * 底部条  → ``.aib-dd__footer``（顶部细线、悬停变强调色）
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 触发器 —— 跟旁边的「新建画布」同一个按钮家族，
+   只是多一个时钟图标和一个箭头。 */
+.bc-history-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.bc-history-trigger svg { flex-shrink: 0; }
+.bc-history-trigger__chevron {
+    display: inline-flex;
+    align-items: center;
+    opacity: .6;
+    transition: transform .15s;
+}
+/* 弹窗开着的时候箭头转一下 —— 跟「生成参数」那个触发器同款。 */
+.bc-history-trigger.aib-dd-trigger--open .bc-history-trigger__chevron {
+    transform: rotate(180deg);
+}
+
+/* 弹窗本身 —— 挂在 body 上（``dd`` 负责定位），
+   所以这里只管尺寸和内部布局。
+ *
+ * 高度**不**在这里限制 —— ``dd.position()`` 会按屏幕剩余空间给浮层
+ * 写一个内联 ``max-height``，那是内联样式，写在 CSS 里的会被盖掉。
+ * 高度限制放在列表那一层（``.bc-history-list``）。 */
+.bc-history-menu {
+    /* 这几个变量平时定义在 ``.ai-input-bar`` / ``.chat-composer`` 的
+       作用域里 —— 而浮层是挂在 ``body`` 上的，取不到。所以在这里
+       **重新声明一遍**，浮层内部（标题行、行、底部条）就都能用上，
+       跟输入栏那套下拉是同一份色板。
+
+       值跟 ``.ai-input-bar`` 里的一致 —— 同一份色板，两处定义。 */
+    --itu-orange:      #f59e0b;
+    --itu-orange-dark: #d97706;
+    --itu-gray-light:  #f3f4f6;
+    --itu-gray-medium: #9ca3af;
+    --itu-gray-dark:   #6b7280;
+    --itu-text-dark:   #1f2937;
+    --itu-danger:      #be1744;
+
+    width: 360px;
+    min-width: 360px;
+    max-width: calc(100vw - 24px);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+}
+
+/* 标题行里的数量角标 —— 跟 ``.prompt-panel-tab__count`` 同一套。 */
+.bc-history-count {
+    margin-left: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--itu-gray-light, #f3f4f6);
+    color: var(--itu-gray-dark, #6b7280);
+    font-size: 10px;
+    font-weight: 600;
+}
+/* 刷新按钮 —— 靠右（``margin-left: auto``）。 */
+.bc-history-refresh {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--itu-gray-medium, #9ca3af);
+    cursor: pointer;
+    transition: background .12s, color .12s;
+}
+.bc-history-refresh:hover {
+    background: var(--itu-gray-light, #f3f4f6);
+    color: var(--itu-orange, #f59e0b);
+}
+
+/* 项目筛选的那排胶囊 —— 跟 ``.prompt-panel-tabs`` 同一套分段控件。 */
+.bc-history-filters {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--itu-gray-light, #f3f4f6);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.bc-history-filters::-webkit-scrollbar { display: none; }
+.bc-history-chip {
+    flex-shrink: 0;
+    padding: 5px 10px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--itu-gray-dark, #6b7280);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all .15s ease;
+}
+.bc-history-chip:hover { color: #111827; }
+.bc-history-chip--active {
+    background: #fff;
+    color: #111827;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+}
+
+/* 列表区 —— 自己滚动，标题行和底部按钮固定。
+ *
+ * 高度限制在**这一层**而不是浮层本身 —— 浮层的高度是
+ * ``generation-picker`` 的 ``dd.position()`` 用 JS 算的（它按
+ * 屏幕剩余空间给浮层写一个内联 ``max-height``），内联样式会盖掉
+ * 写在浮层上的 CSS。限制在列表这一层才管得住。
+ */
+.bc-history-list {
+    flex: 1;
+    min-height: 0;
+    max-height: 380px;
+    overflow-y: auto;
+    padding: 4px;
+}
+
+/* 一行 = 一张画布 —— 跟 ``.aib-dd__item`` 同款。 */
+.bc-history-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background .1s ease;
+}
+.bc-history-row:hover,
+.bc-history-row--highlighted { background: var(--itu-gray-light, #f3f4f6); }
+/* 当前正在用的那张 —— 跟 ``.aib-dd__item--selected`` 同一套：
+   淡橙底 + 橙色的名字。 */
+.bc-history-row--active { background: rgba(245, 158, 11, .06); }
+.bc-history-row--active .bc-history-row__name {
+    color: var(--itu-orange-dark, #d97706);
+    font-weight: 500;
+}
+
+.bc-history-row__main {
+    flex: 1;
+    min-width: 0;
+}
+.bc-history-row__name {
+    font-size: 13px;
+    color: var(--itu-text-dark, #1f2937);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* 副信息那行 —— 项目 / 卡片数 / 出图数 / 时间。 */
+.bc-history-row__meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--itu-gray-medium, #9ca3af);
+    overflow: hidden;
+    white-space: nowrap;
+}
+/* 项目名 —— 跟 ``.model-dropdown__item-group-tag`` 同一款小标签。 */
+.bc-history-row__folder {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--itu-gray-light, #f3f4f6);
+    color: var(--itu-gray-dark, #6b7280);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 120px;
+}
+/* 就地重命名的输入框 —— 跟 ``.model-dropdown__search-input`` 同一套。 */
+.bc-history-row__rename {
+    width: 100%;
+    height: 26px;
+    box-sizing: border-box;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 0 8px;
+    font-size: 13px;
+    color: var(--itu-text-dark, #1f2937);
+    outline: none;
+    background: #fff;
+    transition: all .2s ease;
+}
+.bc-history-row__rename:focus {
+    border-color: var(--itu-orange, #f59e0b);
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, .1);
+}
+
+/* 行尾的两个小按钮 —— 平时藏着，悬停才露出来。
+   一直露着会让一列列表看着很吵。 */
+.bc-history-row__actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+    opacity: 0;
+    transition: opacity .12s;
+}
+.bc-history-row:hover .bc-history-row__actions,
+.bc-history-row--highlighted .bc-history-row__actions { opacity: 1; }
+.bc-history-row__action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--itu-gray-medium, #9ca3af);
+    cursor: pointer;
+    transition: background .12s, color .12s;
+}
+.bc-history-row__action:hover {
+    background: var(--itu-gray-light, #f3f4f6);
+    color: var(--itu-gray-dark, #6b7280);
+}
+.bc-history-row__action--danger:hover {
+    background: rgba(190, 23, 68, .1);
+    color: var(--itu-danger, #be1744);
+}
+
+/* 当前画布右边那个对勾 —— 跟 ``.aib-dd__item-check`` 同一款橙色。 */
+.bc-history-row__check {
+    display: inline-flex;
+    align-items: center;
+    color: var(--itu-orange, #f59e0b);
+    flex-shrink: 0;
+}
+
+/* 「显示空画布」开关 —— 跟项目胶囊同一个控件，只是多一条虚线边，
+   让它看起来是「另一个开关」而不是一个项目筛选。 */
+.bc-history-chip--toggle {
+    margin-left: auto;
+    border: 1px dashed var(--itu-gray-light, #f3f4f6);
+    color: var(--itu-gray-medium, #9ca3af);
+}
+.bc-history-chip--toggle:hover {
+    border-color: var(--itu-orange, #f59e0b);
+    color: var(--itu-orange-dark, #d97706);
+}
+.bc-history-chip--toggle.bc-history-chip--active {
+    border: 1px solid transparent;
+    background: #fff;
+    color: var(--itu-orange-dark, #d97706);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+}
+
+/* ── 历史行的悬停图览 ──────────────────────────────────────────────
+ *
+ * 挂在 ``<body>`` 上（``position: fixed``）—— 历史弹窗自己会滚动，
+ * 挂在它里面会被裁掉。
+ *
+ * 它是**浮层**而不是列表的一部分，所以 ``z-index`` 要高过历史
+ * 弹窗本身。
+ */
+.bc-history-preview {
+    position: fixed;
+    z-index: 10050;
+    width: 260px;
+    padding: 8px;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 8px 28px rgba(17, 17, 19, .16),
+                0 0 0 1px rgba(17, 17, 19, .06);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-2px);
+    transition: opacity .12s ease, transform .12s ease;
+    pointer-events: none;
+}
+.bc-history-preview--visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+/* 产出图的网格 —— 三列，缩略图裁切填满格子。 */
+.bc-history-preview__grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+}
+.bc-history-preview__img {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    border-radius: 6px;
+    background: var(--itu-gray-light, #f3f4f6);
+    display: block;
+}
+
+/* ── 体验优化（bc-ux-2026）：焦点可见、减动效、窄屏、预览切换 ── */
+.batch-canvas .bc-btn:focus-visible,
+.batch-canvas .bc-icon-btn:focus-visible,
+.batch-canvas .bc-filter-chip:focus-visible,
+.batch-canvas .bc-card-history-btn:focus-visible,
+.batch-canvas .bc-card-preview__switch:focus-visible,
+.batch-canvas .bc-card-grip:focus-visible {
+    outline: 2px solid #7c3aed; outline-offset: 2px;
+}
+.batch-canvas .bc-card-grip:focus-visible { border-radius: 4px; }
+.bc-card-preview__switch {
+    position: absolute; top: 50%; transform: translateY(-50%); z-index: 3;
+    width: 26px; height: 26px; border-radius: 50%; border: none;
+    background: rgba(15,23,42,.55); color: #fff; font-size: 16px; line-height: 1;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.bc-card-preview__switch--prev { left: 6px; }
+.bc-card-preview__switch--next { right: 6px; }
+.bc-card-preview__switch:hover { background: rgba(15,23,42,.8); }
+/* 「第几张 / 共几张」计数。
+ *
+ * 摆在预览区**顶部居中**：左上角是状态胶囊、右上角是历史按钮、
+ * 左下角是「主图 + 参考图」配对浮层 —— 只有顶上中间是空的。
+ * 原来它在左下角，跟配对浮层叠在一起，图一多浮层一换行就被盖住。
+ *
+ * 不接鼠标事件：它只是说明，不该挡住下面那张图（点图要开灯箱）。 */
+.bc-card-preview__counter {
+    position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
+    z-index: 4;
+    background: rgba(15,23,42,.55); color: #fff; border-radius: 8px;
+    font-size: 10px; padding: 1px 7px; pointer-events: none;
+    white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+    .batch-canvas *, .batch-canvas *::before, .batch-canvas *::after {
+        transition: none !important; animation: none !important;
+        scroll-behavior: auto !important;
+    }
+}
+@media (max-width: 900px) {
+    .bc-cards--cols5, .bc-cards--cols6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .bc-toolbar-left, .bc-toolbar-right { flex-wrap: wrap; }
+    .bc-input { min-width: 0; }
+}
+@media (max-width: 560px) {
+    .bc-cards--cols3, .bc-cards--cols4, .bc-cards--cols5, .bc-cards--cols6 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .batch-canvas { padding: 10px; }
+}

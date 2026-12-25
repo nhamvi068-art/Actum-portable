@@ -1,0 +1,238 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Magpie — 首次启动的最小配置向导（阶段三.2）
+
+   为什么要它：新同事装好、打开图库，第一屏是空的。API 配置散在
+   ``api-config.js``（7165 行）+ ``api-config-discovery.js`` +
+   ``model-config.js`` + ``model-catalog.js`` 四个文件里，要先知道
+   「设置 → 渠道 → 新增 → 填地址 → 填 key → 获取模型 → 保存」这一串
+   流程才能生成第一张图。
+
+   向导只问四件事：API 地址、API Key、模型、连通性。
+   样式复用 ``api-config.css`` 的 ``--sd-*`` 令牌，视觉上与设置面板
+   属于同一套产品。
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-setup-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 7000;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(15, 23, 42, 0.32);
+    backdrop-filter: blur(2px);
+}
+
+.sd-setup-backdrop[hidden] { display: none; }
+
+.sd-setup-dialog {
+    width: min(560px, 100%);
+    max-height: calc(100vh - 48px);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 26px 26px 22px;
+    border-radius: 22px;
+    background: #ffffff;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18);
+    overflow: hidden;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+                 Roboto, Helvetica, Arial, sans-serif;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+}
+
+.sd-setup-head { display: flex; flex-direction: column; gap: 6px; }
+
+.sd-setup-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    color: #0f172a;
+}
+
+.sd-setup-sub {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #64748b;
+}
+
+.sd-setup-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow: auto;
+    min-height: 0;
+}
+
+.sd-setup-field { display: flex; flex-direction: column; gap: 6px; }
+
+.sd-setup-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
+}
+
+.sd-setup-input,
+.sd-setup-select {
+    width: 100%;
+    min-width: 0;
+    height: 42px;
+    padding: 0 13px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 12px;
+    box-sizing: border-box;
+    font-size: 14px;
+    font-family: inherit;
+    color: #0f172a;
+    background: #fff;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.sd-setup-input:focus,
+.sd-setup-select:focus {
+    border-color: rgba(245, 158, 11, 0.32);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.08);
+}
+
+.sd-setup-input::placeholder { color: #94a3b8; }
+
+.sd-setup-hint { font-size: 12px; line-height: 1.5; color: #64748b; }
+
+/* The key input reads as a credential, not as a plain text box. */
+.sd-setup-input--secret {
+    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
+        'Liberation Mono', monospace;
+    letter-spacing: 0.04em;
+    border-color: rgba(245, 158, 11, 0.22);
+}
+
+.sd-setup-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.sd-setup-note {
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    font-size: 12.5px;
+    line-height: 1.6;
+}
+
+.sd-setup-note--info  { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+.sd-setup-note--ok    { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+.sd-setup-note--error { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+
+.sd-setup-note[hidden] { display: none; }
+
+/* The model's list — a plain select is enough for the minimum wizard. */
+.sd-setup-models {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 190px;
+    overflow: auto;
+    padding: 8px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 12px;
+    background: #fbfcfd;
+}
+
+.sd-setup-models[hidden] { display: none; }
+
+.sd-setup-model {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    font-size: 13px;
+    color: #334155;
+    cursor: pointer;
+}
+
+.sd-setup-model:hover { background: #f1f5f9; }
+
+.sd-setup-model input { accent-color: #f59e0b; }
+
+.sd-setup-model-capability {
+    margin-left: auto;
+    font-size: 11px;
+    color: #94a3b8;
+}
+
+.sd-setup-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 2px;
+}
+
+.sd-setup-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.18s ease, border-color 0.18s ease,
+                color 0.18s ease, opacity 0.18s ease;
+}
+
+.sd-setup-btn--ghost {
+    background: #fff;
+    border-color: rgba(15, 23, 42, 0.08);
+    color: #334155;
+}
+
+.sd-setup-btn--ghost:hover:not(:disabled) {
+    border-color: rgba(245, 158, 11, 0.28);
+    color: #b45309;
+    background: #fffaf0;
+}
+
+.sd-setup-btn--primary {
+    background: #111111;
+    border-color: #111111;
+    color: #ffffff;
+}
+
+.sd-setup-btn--primary:hover:not(:disabled) {
+    background: #000000;
+    border-color: #000000;
+}
+
+.sd-setup-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.sd-setup-spinner {
+    width: 13px;
+    height: 13px;
+    display: inline-block;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: sd-setup-spin 0.7s linear infinite;
+}
+
+@keyframes sd-setup-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 640px) {
+    .sd-setup-dialog { padding: 20px 18px 16px; }
+    .sd-setup-row { grid-template-columns: 1fr; }
+    .sd-setup-actions { flex-direction: column-reverse; align-items: stretch; }
+    .sd-setup-btn { width: 100%; }
+}

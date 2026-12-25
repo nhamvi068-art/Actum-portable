@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+.venv/
+dist/
+build/
+*.egg-info/
+*.spec
+*.app/
+.pytest_cache/
+.ruff_cache/
+*.log
+*.log.err
+.DS_Store
+assets/.DS_Store
+# Local library / runtime data must never enter the portable package repo.
+# The library lives in %LOCALAPPDATA%\Magpie and the runtime in
+# %LOCALAPPDATA%\MagpieRuntime -- both intentionally outside this folder.

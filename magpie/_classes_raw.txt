@@ -1,0 +1,722 @@
+﻿classList.remove('hidden'
+classList.add('hidden'
+classList.contains('hidden'
+classList.remove('show'
+classList.remove('sd-content-panel--providers'
+classList.toggle('sd-workspace--single', single
+class="sd-sidebar-add-icon">+</span><span>鏂板渚涘簲鍟?/span>'; }
+        }
+
+        if (ApiConfigState.view === 'tuzi-account'
+classList.add('sd-content-panel--providers'
+class="sd-nav-item' + (ApiConfigState.view === item.key ? ' sd-nav-item--active' : '') +
+            '" data-sd-view="' + item.key + '">' +
+            '<span class="sd-nav-item-label">' + esc(item.label
+class="sd-provider-group-heading"><span>' + esc(group.title
+class="sd-badge sd-badge--muted">' + group.items.length + '</span>'
+class="' + cls + '">' +
+            heading +
+            '<div class="sd-provider-group-list">' +
+            group.items.map((provider
+class="sd-provider-row' + (active ? ' sd-provider-row--active' : '') +
+                    (provider.enabled === false ? ' sd-provider-row--disabled' : '') +
+                    '" data-sd-provider="' + esc(provider.id
+class="sd-provider-select" aria-pressed="' + (active ? 'true' : 'false'
+class="sd-provider-select-main">' +
+                    '<span class="sd-provider-avatar sd-provider-avatar--' + avatarTone(provider.id
+class="sd-provider-copy">' +
+                    '<span class="sd-provider-name-row">' +
+                    '<span class="sd-provider-name" title="' + esc(provider.name || ''
+class="sd-provider-meta">' +
+                    (provider.providerGroup ? esc(provider.providerGroup
+class="sd-provider-switch-cell">' +
+                    '<button class="sd-provider-switch' + (provider.enabled !== false ? ' sd-provider-switch--on' : ''
+class="sd-field' + (full ? ' sd-field--full' : '') + '">' +
+            '<span class="sd-label">' + esc(label
+class="sd-select" id="' + id + '">' + options + '</select>';
+    }
+
+    function secretHtml(id, provider
+class="sd-secret-input-wrap">' +
+            '<input class="sd-input" id="' + id + '" type="password" placeholder="' + esc(placeholder
+class="sd-secret-toggle" data-sd-secret-toggle="' + id + '">鏄剧ず</button>' +
+            '</div>';
+    }
+
+    function renderTuziAccountView(host
+class="sd-placeholder"><div class="sd-placeholder-title">灏氭湭娣诲姞渚涘簲鍟?/div>' +
+                '<div class="sd-placeholder-desc">鐐瑰嚮宸︿晶銆屾柊澧炪€嶅紑濮嬮厤缃?API 鍦板潃涓庡瘑閽ャ€?/div></div>';
+            return;
+        }
+
+        host.innerHTML =
+            renderProfileHero(provider
+class="sd-section">' +
+            '<div class="sd-profile-hero">' +
+            '<span class="sd-provider-avatar sd-provider-avatar--large sd-provider-avatar--' +
+            avatarTone(provider.id
+class="sd-profile-hero__copy">' +
+            '<div class="sd-profile-hero__name" id="sdHeroName">' + esc(provider.name || '鏈懡鍚嶄緵搴斿晢'
+class="sd-profile-hero__meta">' + esc(provider.baseUrl || '鏈缃?API 鍦板潃'
+class="sd-badge sd-badge--ok">灏辩华</span>' : '<span class="sd-badge sd-badge--warning">寰呴厤缃?/span>'
+class="sd-provider-switch' + (provider.enabled !== false ? ' sd-provider-switch--on' : '') +
+            '" id="sdProviderEnabled" aria-label="鍚敤渚涘簲鍟?></button>' +
+            '</div></div>';
+    }
+
+    function renderBaseSection(provider
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">鍩虹閰嶇疆</h3>' +
+            '<div class="sd-section-sub">濉啓渚涘簲鍟嗗悕绉般€佹帴鍙ｇ被鍨嬩笌鍑嵁銆?/div>' +
+            '</div></div>' +
+            '<div class="sd-grid">' +
+            field('鍚嶇О', '<input class="sd-input" id="sdPName" type="text" value="' + esc(provider.name
+class="sd-toggle-row" style="cursor:pointer">' +
+                '<span class="sd-toggle-copy"><span class="sd-toggle-title">浣跨敤寮傛鎺ュ彛</span>' +
+                '<span class="sd-toggle-desc">鎻愪氦鍚庤疆璇换鍔＄粨鏋滐紝閫傚悎闀胯€楁椂鐢熸垚銆?/span></span>' +
+                '<input type="checkbox" id="sdPAsync"' + (provider.preferAsyncImageEndpoint ? ' checked' : ''
+class="sd-input" id="sdPIconUrl" type="text" value="' +
+                esc(provider.iconUrl || ''
+class="sd-input" id="sdPBaseUrl" type="text" value="' +
+                esc(provider.baseUrl
+class="sd-field-hint">API Key 浠呬繚瀛樺湪鏈満鏈嶅姟绔紝鐣岄潰涓庢帴鍙ｅ搷搴斾腑濮嬬粓浠ヨ劚鏁忓舰寮忚繑鍥炪€?/div>' +
+            renderEndpointPanel(provider
+class="sd-endpoint-row-latency">鈥?/span>';
+            if (latency
+class="sd-endpoint-row-latency sd-endpoint-row-latency--' + state + '">' +
+                    esc(text
+class="sd-endpoint-row' + (selected ? ' sd-endpoint-row--selected' : '') +
+                '" data-sd-endpoint="' + esc(origin
+class="sd-endpoint-row-dot" style="background:' +
+                (latency && latency.ok ? '#16a34a' : '#cbd5e1'
+class="sd-endpoint-row-copy">' +
+                '<span class="sd-endpoint-row-name">' + esc(name
+class="sd-endpoint-row-url">' + esc(origin
+class="sd-endpoint-remove" data-sd-endpoint-remove="' + esc(origin
+class="sd-endpoint-panel" style="margin-top:12px">' +
+            '<div class="sd-endpoint-toolbar">' +
+            '<div><div class="sd-endpoint-count">绔偣闈㈡澘</div>' +
+            '<div class="sd-endpoint-source">鍏?' + endpoints.length + ' 涓鐐?/div></div>' +
+            '<div class="sd-inline-row">' +
+            '<label class="sd-endpoint-auto"><input type="checkbox" id="sdEndpointAuto"' + autoChecked +
+            ' style="accent-color:var(--sd-accent
+class="sd-ghost-button sd-endpoint-test-btn" id="sdEndpointTest">娴嬮€?/button>' +
+            '<button class="sd-ghost-button sd-endpoint-test-btn" id="sdEndpointLoad">鍔犺浇绔偣</button>' +
+            '</div></div>' +
+            '<div class="sd-endpoint-list">' + (rows ||
+                '<div class="sd-model-empty">灏氭湭閰嶇疆绔偣 鈥?鐐瑰嚮銆屽姞杞界鐐广€嶄粠涓婃父鐘舵€佹帴鍙ｈ幏鍙栥€?/div>'
+class="sd-endpoint-add">' +
+            '<input class="sd-input" id="sdEndpointInput" type="text" placeholder="https://api.example.com">' +
+            '<button class="sd-ghost-button sd-endpoint-add-btn" id="sdEndpointAdd">娣诲姞绔偣</button>' +
+            '</div>' +
+            '<div id="sdEndpointError"></div>' +
+            '</div>';
+    }
+
+    function renderPricingSection(provider
+class="sd-pricing-row">' +
+                '<span class="sd-pricing-row-name" title="' + esc(name
+class="sd-model-price">' + esc(formatPrice(price
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">浠锋牸</h3>' +
+            '<div class="sd-section-sub">鎸夊垎缁勬媺鍙栦笂娓镐环鏍艰〃锛屾崲绠椾负 楼 / 1M tokens銆?/div>' +
+            '</div>' +
+            '<div class="sd-actions sd-actions--start">' +
+            '<button class="sd-button sd-button--fetch" id="sdFetchPricing">鑾峰彇浠锋牸</button>' +
+            '</div></div>' +
+            '<div class="sd-grid">' +
+            field('妯″瀷浠锋牸 URL', '<input class="sd-input" id="sdPPricingUrl" type="text" value="' +
+                esc(provider.pricingUrl || ''
+class="sd-input" id="sdPCny" type="number" step="0.0001" min="0" value="' +
+                esc(provider.cnyPerUsd || 0
+class="sd-select" id="sdPPricingGroup">' + groupOptions +
+                '<option value="">榛樿</option></select>'
+class="sd-pricing-group"><div class="sd-section-sub">浠锋牸鏄庣粏</div>' + priceRows + '</div>'
+                : ''
+class="sd-model-type-group">' +
+            '<div class="sd-model-type-title">' + esc(CAPABILITY_LABELS[cap]
+class="sd-badge sd-badge--muted">' + groups[cap].length + '</span></div>' +
+            '<div class="sd-model-type-list">' +
+            groups[cap].map((model
+class="sd-model-type-item" data-sd-model="' + esc(model.name
+class="sd-model-type-item-id" title="' + esc(model.name
+class="sd-model-icon-btn sd-model-icon-btn--test" data-sd-model-test="' +
+                esc(model.name
+class="sd-model-icon-btn sd-model-icon-btn--delete" data-sd-model-del="' +
+                esc(model.name
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">妯″瀷</h3>' +
+            '<div class="sd-section-sub">鍏?' + models.length + ' 涓ā鍨嬨€?/div>' +
+            '</div>' +
+            '<div class="sd-actions sd-actions--start">' +
+            '<button class="sd-button sd-button--fetch" id="sdFetchModels">鑾峰彇妯″瀷</button>' +
+            '</div></div>' +
+            '<div class="sd-model-toolbar">' +
+            '<input class="sd-input sd-model-search" id="sdModelSearch" type="text" placeholder="鎼滅储妯″瀷...">' +
+            '<button class="sd-ghost-button" id="sdAddModel">鎵嬪姩娣诲姞妯″瀷</button>' +
+            '</div>' +
+            '<div id="sdModelResults">' + (typeGroups ||
+                '<div class="sd-model-empty">灏氭湭閫夋嫨妯″瀷 鈥?鐐瑰嚮銆岃幏鍙栨ā鍨嬨€嶄粠涓婃父鎷夊彇锛屾垨鎵嬪姩娣诲姞銆?/div>'
+class="sd-section">' +
+            '<div class="sd-actions">' +
+            '<button class="sd-danger-button" id="sdDeleteProvider">鍒犻櫎渚涘簲鍟?/button>' +
+            '<span style="flex:1"></span>' +
+            '<button class="sd-ghost-button" id="sdResetProvider">閲嶇疆</button>' +
+            '<button class="sd-button" id="sdSaveProvider">淇濆瓨</button>' +
+            '</div></div>';
+    }
+
+    // 鈹€鈹€ Provider detail bindings 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+
+    function bindProviderDetail(provider, host
+classList.toggle('sd-provider-switch--on', provider.enabled !== false
+class="sd-button-spinner"></span><span>淇濆瓨涓?/span>';
+                saveProvider(provider
+class="sd-model-type-group">' +
+            '<div class="sd-model-type-title">' + esc(CAPABILITY_LABELS[cap]
+class="sd-badge sd-badge--muted">' + groups[cap].length + '</span></div>' +
+            '<div class="sd-model-type-list">' +
+            groups[cap].map((model
+class="sd-model-type-item" data-sd-model="' + esc(model.name
+class="sd-model-type-item-id" title="' + esc(model.name
+class="sd-model-icon-btn sd-model-icon-btn--test" data-sd-model-test="' +
+                esc(model.name
+class="sd-model-icon-btn sd-model-icon-btn--delete" data-sd-model-del="' +
+                esc(model.name
+class="sd-model-empty">娌℃湁鍖归厤鐨勬ā鍨嬨€?/div>';
+        }
+    }
+
+    function testSingleModel(provider, modelName
+class="sd-endpoint-error">' + esc(err.message
+class="sd-endpoint-error">' + esc(err.message
+class="sd-note sd-note--info">姝ｅ湪鑾峰彇浠锋牸鈥?/div>';
+        apiFetch('/api/providers/' + encodeURIComponent(provider.id
+class="sd-note sd-note--error">' +
+                        esc(res.error || '鑾峰彇浠锋牸澶辫触'
+class="sd-note sd-note--error">' + esc(err.message
+class="sd-empty-panel">璇烽€夋嫨涓€涓粯璁ゆā鍨嬮璁俱€?/div>';
+            renderPresetSidebar(
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">' + esc(preset.name || '鏈懡鍚嶉璁?
+class="sd-inline-meta">' +
+            '<span>' + (preset.active ? '褰撳墠棰勮' : '鏈縺娲?
+class="sd-inline-row">' +
+            '<button class="sd-ghost-button" data-sd-preset-activate="' + esc(preset.id
+class="sd-danger-button" data-sd-preset-delete="' + esc(preset.id
+class="sd-grid">' +
+            '<div class="sd-field sd-field--column sd-field--full">' +
+            '<label class="sd-label sd-label--stacked" for="sdPresetName">棰勮鍚嶇О</label>' +
+            '<input class="sd-input" id="sdPresetName" type="text" value="' + esc(preset.name || ''
+class="sd-routes">' +
+            renderPresetRouteCard('image', '鍥剧墖', preset.imageRoute
+class="sd-route-card sd-route-card--' + type + '">' +
+            '<div class="sd-route-card-top">' +
+            '<div class="sd-route-card-title">' + esc(label
+class="sd-route-meta">' +
+            '<span>褰撳墠锛? + esc(displayName
+class="sd-route-model-picker">' +
+            '<label class="sd-label sd-label--stacked" for="sdRoute' + type + '">榛樿妯″瀷</label>' +
+            '<select class="sd-select" id="sdRoute' + type + '" data-sd-route="' + type + '">' +
+            '<option value="">鏈厤缃?/option>' +
+            optionHtml +
+            '</select>' +
+            '</div>' +
+            '</div>';
+    }
+
+    function renderPresetSidebar(
+class="sd-provider-group">' +
+            '<div class="sd-provider-group-heading"><span>榛樿妯″瀷</span></div>' +
+            '<div class="sd-provider-group-list">' +
+            presets.map((preset
+class="sd-provider-row' + (active ? ' sd-provider-row--active' : '') +
+                    '" data-sd-preset-select="' + esc(preset.id
+class="sd-provider-select" aria-pressed="' + (active ? 'true' : 'false'
+class="sd-provider-select-main">' +
+                    '<span class="sd-provider-avatar sd-provider-avatar--' + avatarTone(preset.id
+class="sd-provider-copy">' +
+                    '<span class="sd-provider-name-row">' +
+                    '<span class="sd-provider-name">' + esc(preset.name || '鏈懡鍚嶉璁?
+class="sd-badge sd-badge--accent">褰撳墠</span>' : ''
+class="sd-provider-meta">' + count + '/3 宸查厤缃?/span>' +
+                    '</span></span></button></div>';
+            }
+class="sd-provider-group sd-provider-group--account">' +
+            '<div class="sd-provider-group-heading"><span>鎿嶄綔</span></div>' +
+            '<div class="sd-provider-group-list">' +
+            '<button class="sd-sidebar-add sd-sidebar-add--block" id="sdCreatePreset"><span class="sd-sidebar-add-icon">+</span><span>鏂板棰勮</span></button>' +
+            '</div></div>';
+
+        list.querySelectorAll('[data-sd-preset-select]'
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">鐢诲竷鏄剧ず閰嶇疆</h3>' +
+            '</div></div>' +
+            '<div class="sd-preference sd-preference--panel">' +
+            toggleRow('sdCanvasGrid', '鏄剧ず缃戞牸', '鍦ㄧ敾甯冭儗鏅笂缁樺埗缃戞牸绾裤€?, !!prefs.showGrid
+class="sd-grid">' +
+            field('缃戞牸澶у皬 (px
+class="sd-input" id="sdCanvasGridSize" type="number" min="8" max="128" value="' +
+                esc(prefs.gridSize == null ? 32 : prefs.gridSize
+class="sd-input" id="sdCanvasZoom" type="number" step="0.1" min="0.1" max="4" value="' +
+                esc(prefs.defaultZoom == null ? 1 : prefs.defaultZoom
+class="sd-input" id="sdCanvasBackground" type="text" value="' +
+                esc(prefs.background || '#ffffff'
+class="sd-actions">' +
+            '<button class="sd-button" id="sdSaveCanvas">淇濆瓨</button>' +
+            '</div></div>';
+
+        const saveBtn = el('sdSaveCanvas'
+class="sd-toggle-row">' +
+            '<span class="sd-toggle-copy"><span class="sd-toggle-title">' + esc(title
+class="sd-toggle-desc">' + esc(desc
+class="sd-switch' + (on ? ' sd-switch--on' : '') + '" for="' + id + '">' +
+            '<input type="checkbox" id="' + id + '"' + (on ? ' checked' : ''
+class="sd-switch__track"><span class="sd-switch__handle"></span></span>' +
+            '</label>' +
+            '</div>';
+    }
+
+    // Keep the custom switch in sync with its checkbox.
+    function bindSwitches(host
+classList.toggle('sd-switch--on', input.checked
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">璇煶鎾斁</h3>' +
+            '<div class="sd-section-sub">鎺у埗浠诲姟缁撴灉鐨勬湕璇昏涓恒€?/div>' +
+            '</div></div>' +
+            '<div class="sd-preference sd-preference--panel">' +
+            toggleRow('sdSpeechEnabled', '鍚敤璇煶鎾斁', '鐢熸垚瀹屾垚鍚庤嚜鍔ㄦ湕璇荤粨鏋溿€?, !!prefs.enabled
+class="sd-grid">' +
+            field('璇€?, '<input class="sd-input" id="sdSpeechRate" type="number" step="0.1" min="0.5" max="2" value="' +
+                esc(prefs.rate == null ? 1 : prefs.rate
+class="sd-input" id="sdSpeechPitch" type="number" step="0.1" min="0" max="2" value="' +
+                esc(prefs.pitch == null ? 1 : prefs.pitch
+class="sd-input" id="sdSpeechVolume" type="number" step="0.1" min="0" max="1" value="' +
+                esc(prefs.volume == null ? 1 : prefs.volume
+class="sd-input" id="sdSpeechVoice" type="text" value="' +
+                esc(prefs.voice || ''
+class="sd-actions">' +
+            '<button class="sd-button" id="sdSaveSpeech">淇濆瓨</button>' +
+            '</div></div>';
+
+        const saveBtn = el('sdSaveSpeech'
+class="mdd-stat">宸插彂鐜?<strong>' + state.models.length + '</strong></span>' +
+            '<span class="mdd-stat">鍝佺墝 <strong>' + brandCount + '</strong></span>' +
+            '<span class="mdd-stat mdd-stat--accent">宸查€?<strong>' + selectedCount + '</strong></span>';
+    }
+
+    function renderTabs(
+class="mdd-tab' + (state.type === tab.key ? ' mdd-tab--active' : '') +
+            '" data-mdd-type="' + tab.key + '">' + esc(tab.label
+class="mdd-tab-count">' + (counts[tab.key] || 0
+class="sd-note sd-note--info">姝ｅ湪浠庝笂娓告媺鍙栨ā鍨嬪垪琛ㄢ€?/div>';
+            return;
+        }
+        if (state.error
+class="sd-note sd-note--error">' + esc(state.error
+class="mdd-empty">涓婃父娌℃湁杩斿洖妯″瀷銆?/div>';
+            return;
+        }
+
+        const models = filteredModels(
+class="mdd-empty">娌℃湁鍖归厤鐨勬ā鍨嬨€?/div>';
+            return;
+        }
+
+        const groups = groupByVendor(models
+class="sd-badge sd-badge--muted">' + esc(TYPE_LABELS[type] || type
+class="mdd-vendor' + (open ? ' mdd-vendor--open' : '') +
+                '" style="--vendor-accent:' + esc(palette.accent
+class="mdd-vendor-heading" data-mdd-vendor="' + esc(group.key
+class="mdd-vendor-badge">' + esc(String(vendorLabel(sample
+class="mdd-vendor-name">' + esc(vendorLabel(sample
+class="mdd-vendor-meta">' + badges +
+                (selectedCount ? '<span class="sd-badge sd-badge--accent">宸查€?' + selectedCount + '</span>' : ''
+class="mdd-vendor-arrow">鈥?/span>' +
+                '</button>' +
+                '<div class="mdd-vendor-body">' +
+                group.models.map((model
+class="mdd-model">' +
+                        '<input type="checkbox" data-mdd-model="' + esc(id
+class="mdd-model-id" title="' + esc(id
+class="mdd-model-type">' + esc(TYPE_LABELS[modelType(model
+classList.remove('hidden'
+classList.add('hidden'
+class="sd-tuzi-panel">' +
+            renderAccountHeader(user
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">TuZi 璐︽埛</h3>' +
+            '<div class="sd-section-sub">' + esc(name
+class="sd-actions sd-actions--start">' +
+            '<button class="sd-ghost-button" id="sdTuziRefresh">鍒锋柊</button>' +
+            '</div></div>' +
+            (state.error ? '<div class="sd-note sd-note--warn">' + esc(state.error
+class="sd-tuzi-metrics">' +
+            '<div class="sd-tuzi-metric"><div class="sd-tuzi-metric-label">鍓╀綑棰濆害</div>' +
+            '<div class="sd-tuzi-metric-value">' + esc(quotaText
+class="sd-tuzi-metric"><div class="sd-tuzi-metric-label">宸茬敤棰濆害</div>' +
+            '<div class="sd-tuzi-metric-value">' + esc(usedText
+class="sd-tuzi-metric"><div class="sd-tuzi-metric-label">璇锋眰鏁?/div>' +
+            '<div class="sd-tuzi-metric-value">' + esc(requests == null ? '鈥? : requests
+class="sd-section"><div class="sd-section-title">璐︽埛鍒嗙粍</div>' +
+                '<div class="sd-model-empty">鏈幏鍙栧埌鍒嗙粍 鈥?璇峰厛鍦ㄦ湇鍔＄閰嶇疆 TuZi 绯荤粺浠ょ墝銆?/div></div>';
+        }
+        const chips = state.groups.map((group
+class="sd-tuzi-group' + (active ? ' sd-tuzi-group--active' : '') + '">' +
+                '<input type="checkbox" data-tuzi-group="' + esc(group.group
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">璐︽埛鍒嗙粍</h3>' +
+            '<div class="sd-section-sub">鍕鹃€夐渶瑕佸悓姝ュ埌渚涘簲鍟嗗垪琛ㄧ殑鍒嗙粍銆?/div>' +
+            '</div>' +
+            '<div class="sd-actions sd-actions--start">' +
+            '<button class="sd-ghost-button" id="sdTuziSyncGroups">鍚屾鍒嗙粍</button>' +
+            '</div></div>' +
+            '<div class="sd-tuzi-groups">' + chips + '</div>' +
+            '</div>';
+    }
+
+    function tokenBadges(token
+class="sd-badge sd-badge--danger">宸茶繃鏈?/span>'
+class="sd-badge sd-badge--muted">宸插仠鐢?/span>'
+class="sd-badge sd-badge--warning">棰濆害宸茶€楀敖</span>'
+class="sd-badge sd-badge--warning">鍒嗙粍涓嶅彲鐢?/span>'
+class="sd-badge sd-badge--warning">妯″瀷涓嶅彲鐢?/span>'
+class="sd-badge sd-badge--ok">鍙敤</span>'
+class="sd-section"><div class="sd-section-title">浠ょ墝</div>' +
+                '<div class="sd-model-empty">鏈幏鍙栧埌浠ょ墝銆?/div></div>';
+        }
+        const rows = state.tokens.map((token
+class="sd-token-row' + (state.selectedTokenId === token.id ? ' sd-token-row--selected' : '') +
+            '" data-tuzi-token="' + esc(token.id
+class="sd-token-copy">' +
+            '<span class="sd-token-name">' + esc(token.name
+class="sd-token-meta">' + esc(token.group || '鈥?
+class="sd-section">' +
+            '<div class="sd-section-title">浠ょ墝</div>' +
+            '<div class="sd-list-rows">' + rows + '</div>' +
+            '</div>';
+    }
+
+    function renderPicker(
+class="sd-section">' +
+            '<div class="sd-section-header"><div>' +
+            '<h3 class="sd-section-title">浠ょ墝閫夋嫨鍣?/h3>' +
+            '<div class="sd-section-sub">瀵煎叆涓€涓凡鏈変护鐗岋紝鎴栦负閫変腑鐨勫垎缁勫垱寤轰竴涓柊浠ょ墝銆?/div>' +
+            '</div></div>' +
+            '<div class="sd-toggle-row" style="gap:8px">' +
+            '<button class="sd-ghost-button' + (importTab ? '' : ' sd-button--fetch'
+class="sd-ghost-button' + (importTab ? '' : ' sd-button--fetch') +
+            '" id="sdTuziModeCreate">鍒涘缓鏂颁护鐗?/button>' +
+            '</div>' +
+            (importTab
+                ? '<div class="sd-preference">' +
+                  '<label class="sd-field"><span class="sd-label">API Key</span>' +
+                  '<div class="sd-secret-input-wrap">' +
+                  '<input class="sd-input" id="sdTuziApiKey" type="password" placeholder="sk-鈥? autocomplete="off">' +
+                  '<button type="button" class="sd-secret-toggle" data-tuzi-secret-toggle="sdTuziApiKey">鏄剧ず</button>' +
+                  '</div></label>' +
+                  '<div class="sd-field-hint">宸蹭繚瀛樼殑浠ょ墝浼氭寜鎸囩汗鍘婚噸锛岄噸澶嶅鍏ヤ笉浼氬垱寤烘柊鐨勪緵搴斿晢妗ｆ銆?/div>' +
+                  '<div class="sd-actions"><button class="sd-button sd-button--fetch" id="sdTuziImportToken">瀵煎叆浠ょ墝</button></div>' +
+                  '</div>'
+                : '<div class="sd-preference">' +
+                  '<label class="sd-field"><span class="sd-label">浠ょ墝鍚嶇О</span>' +
+                  '<input class="sd-input" id="sdTuziTokenName" type="text" value="' + esc(state.tokenName
+class="sd-field-hint">鎵€閫夊垎缁勶細' +
+                  (Array.from(state.selectedGroups
+class="sd-actions"><button class="sd-button sd-button--fetch" id="sdTuziCreateToken">鍒涘缓浠ょ墝</button></div>' +
+                  '</div>'
+class="ws-sidebar" id="wsSidebar" aria-label="宸ヤ綔鍖?>
+    <div class="ws-island">
+        <div class="ws-header">
+            <div class="ws-brand">
+                <img class="ws-brand-logo" src="/static/opentu-logo.png?v={{ASSET_VERSION}}" alt="Magpie">
+                <div class="ws-brand-sub">宸ヤ綔鍖?路 椤圭洰銆佹櫤鑳芥祦涓庨槦鍒?/div>
+            </div>
+            <div class="ws-header-actions">
+                <button class="ws-icon-btn" title="璁剧疆 (鈱?
+class="ws-icon-btn" id="wsCollapseBtn" title="鏀惰捣宸ヤ綔鍖?(鈱楤
+class="ws-tabs">
+            <div class="ws-tabs-inner">
+                <button class="ws-tab active" data-tab="projects" onclick="switchWorkspaceTab('projects'
+class="ws-tab" data-tab="roles" onclick="switchWorkspaceTab('roles'
+class="ws-tab" data-tab="workflows" onclick="switchWorkspaceTab('workflows'
+class="ws-tab" data-tab="queue" onclick="switchWorkspaceTab('queue'
+class="ws-tab-badge" id="wsQueueBadge" style="display:none">0</span></button>
+            </div>
+        </div>
+
+        <div class="ws-body">
+            <div class="ws-panel" data-panel="projects">
+                <div class="ws-projects-bar">
+                    <button class="ws-btn-primary" onclick="openNewProjectModal(
+class="ws-btn-primary-icon">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m8-8H4"/></svg>
+                        </span>
+                        <span>鏂板缓椤圭洰</span>
+                    </button>
+                    <div class="ws-search-wrap">
+                        <svg class="ws-search-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="7"/>
+                            <path d="m21 21-4.3-4.3"/>
+                        </svg>
+                        <input class="ws-search-input" id="wsProjectSearch" type="text" placeholder="鎼滅储椤圭洰..." oninput="renderWorkspaceProjects(
+class="ws-project-list" id="wsProjectList"></div>
+            </div>
+            <div class="ws-panel hidden" data-panel="roles">
+                <div class="ws-placeholder">
+                    <div class="ws-placeholder-title">瑙掕壊搴?/div>
+                    <div class="ws-placeholder-desc">鍗冲皢鎺ㄥ嚭 鈥?鐢ㄤ簬瀛樻斁甯哥敤鐨?Lora / 妯＄壒瑙掕壊鍗°€?/div>
+                </div>
+            </div>
+            <div class="ws-panel hidden" data-panel="workflows">
+                <div class="ws-placeholder">
+                    <div class="ws-placeholder-title">鏅鸿兘娴?/div>
+                    <div class="ws-placeholder-desc">鍗冲皢鎺ㄥ嚭 鈥?鎵归噺澶勭悊涓庣紪鎺掑伐浣滄祦銆?/div>
+                </div>
+            </div>
+            <div class="ws-panel hidden" data-panel="queue">
+                <div class="tq-panel" id="tqPanel">
+                    <div class="tq-tabs" id="tqTabs"></div>
+                    <div class="tq-filters" id="tqFilters"></div>
+                    <div class="tq-list" id="tqList"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="ws-status-bar">
+            <div class="ws-status-left">
+                <span class="ws-status-dot"></span>
+                <span class="ws-status-label">Magpie Library</span>
+                <span class="ws-status-count" id="wsStatusCount"></span>
+            </div>
+            <button class="ws-status-btn" onclick="openApiConfigModal(
+class="ws-shortcut">鈱?</span>
+            </button>
+        </div>
+    </div>
+</aside>
+
+<!-- ===================== APP MAIN (RIGHT
+class="app-main" id="appMain">
+
+    <!-- Top bar 鈥?Row 1 -->
+    <header class="header">
+        <div class="topbar">
+            <div class="topbar-lead">
+                <button class="ws-expand-pill hidden" id="wsExpandBtn" title="灞曞紑宸ヤ綔鍖?(鈱楤
+class="ws-expand-logo-img" src="/static/opentu-logo.png?v={{ASSET_VERSION}}" alt="Magpie">
+                    <span class="ws-expand-divider">|</span>
+                    <span class="ws-expand-label">灞曞紑宸ヤ綔鍖?/span>
+                    <svg class="ws-expand-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
+                <div class="brand">
+                    <div class="brand-name">
+                        <span class="crumbs-text" id="crumb-title">鎵€鏈夊浘鐗?/span>
+                        <span class="brand-count"><span id="total-count">0</span> 寮犲浘鐗?/span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="search-wrap">
+                <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="7"/>
+                    <path d="m21 21-4.3-4.3"/>
+                </svg>
+                <input class="search-box" id="search" placeholder="鎼滅储鏂囦欢鍚嶃€佸娉ㄣ€佹爣绛炬垨 #棰滆壊..." oninput="debounceSearch(
+class="hidden" onclick="clearGallerySearch(
+class="top-filter-group">
+                <div class="subbar-toggle" id="subbar-toggle">
+                    <button class="view-btn" id="subbar-btn-tags" data-sub="tags" onclick="toggleSubbar('tags'
+class="caret">鈻?/span></button>
+                    <button class="view-btn" id="subbar-btn-rating" data-sub="rating" onclick="toggleSubbar('rating'
+class="caret">鈻?/span></button>
+                    <button class="view-btn" id="subbar-btn-select" data-sub="select" onclick="openSelectSubbar(
+class="caret">鈻?/span></button>
+                </div>
+
+                <span class="control-divider"></span>
+
+                <div class="filter-icon-row">
+                    <div class="format-filter" id="format-filter">
+                        <button class="format-trigger" onclick="toggleFormatFilterMenu(
+class="format-options" id="format-options"></div>
+                    </div>
+                    <div class="color-filter" id="color-filter">
+                        <button class="color-trigger" onclick="toggleColorFilterMenu(event
+class="color-wheel" id="color-wheel"></span>
+                        </button>
+                        <div class="color-options" id="color-options">
+                            <span class="color-value" id="color-value">鍏ㄩ儴棰滆壊</span>
+                        </div>
+                    </div>
+                </div>
+
+                <span class="control-divider"></span>
+            </div>
+
+            <div class="top-actions">
+                <a href="https://github.com/HarrisonCUI/Magpie/releases" target="_blank" class="icon-btn update-btn" id="update-btn" style="display: none; position: relative;" title="鏈夊彲鐢ㄦ洿鏂?>
+                    <span class="red-dot"></span>
+                    <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                </a>
+            </div>
+        </div>
+
+        <!-- Expandable sub-bar: Tags row -->
+        <div class="subbar" id="subbar-tags">
+            <span class="subbar-label">鏍囩锛?/span>
+            <div class="filter-bar" id="filter-bar"></div>
+        </div>
+        <!-- Expandable sub-bar: Rating row -->
+        <div class="subbar" id="subbar-rating">
+            <span class="subbar-label">璇勫垎锛?/span>
+            <div class="filter-bar" id="rating-bar"></div>
+        </div>
+        <!-- Expandable sub-bar: Select row (batch actions
+class="subbar" id="subbar-select">
+            <span class="subbar-label">閫夋嫨锛?/span>
+            <div class="filter-bar select-bar" id="top-action-bar">
+                <button type="button" class="chip chip-toggle" id="select-mode-btn" onclick="toggleSelectMode(
+class="chip" id="select-all-btn" onclick="toggleSelectAll(
+class="chip chip-count" id="selected-count">宸查€夋嫨 0 椤?/span>
+                <button type="button" class="chip" data-batch onclick="copySelectedRefs(
+class="chip" data-batch onclick="copySelectedImages(
+class="chip" data-batch onclick="rateSelectedImages(
+class="chip" data-batch onclick="moveSelectedImages(
+class="chip chip-danger" data-batch onclick="showSelectedDeleteConfirm(
+class="chip chip-muted" data-batch onclick="clearSelection(
+class="stats-row">
+            <div class="stats-left">
+                <div class="stats" id="stats-bar"></div>
+                <span class="stats-sep">路</span>
+                <div class="stats-scope" id="stats-scope"></div>
+            </div>
+            <div class="stats-right">
+                <span class="stats-hint">鎷栨嫿鍥剧墖鍒版澶勫嵆鍙鍏?/span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Masonry image grid -->
+    <section class="grid" id="grid"></section>
+    <!-- Folder grid -->
+    <section class="folder-grid" id="folder-grid"></section>
+
+    <!-- Side panel (folder / tag manager
+class="side-panel" id="folder-panel"></aside>
+
+    <div id="spinner" class="spinner" style="display:none;"></div>
+
+    <!-- ===================== AI INPUT BAR (ported from OpenTu
+class="aib" id="aibBar"></div>
+
+    <!-- ===================== LIGHTBOX (fullscreen
+class="lightbox" id="lightbox">
+        <div class="lb-image-wrap"><img id="lb-img" src=""></div>
+        <div class="lb-sidebar" id="lb-sidebar"></div>
+    </div>
+</main>
+
+<!-- ===================== NEW WORKSPACE PROJECT MODAL ===================== -->
+<div class="ws-modal-backdrop hidden" id="wsNewProjectModal" onclick="closeNewProjectModal(event
+class="ws-modal" onclick="event.stopPropagation(
+class="ws-modal-head">
+            <div>
+                <div class="ws-modal-title">鏂板缓宸ヤ綔鍖洪」鐩?/div>
+                <div class="ws-modal-sub">鍒涘缓涓€涓枃浠剁┖闂存潵鏁寸悊鍥剧墖寮曠敤銆?/div>
+            </div>
+            <button class="ws-icon-btn" onclick="closeNewProjectModal(
+class="ws-modal-body">
+            <label class="ws-modal-label">椤圭洰鍚嶇О</label>
+            <input class="ws-modal-input" id="wsNewProjectName" type="text" placeholder="渚嬪锛?026 鏄ュ鍘ㄥ叿涓诲浘闆?
+                   onkeydown="if(event.key==='Enter'
+class="ws-modal-hint">椤圭洰鍗虫枃浠跺す锛氬垱寤哄悗鍙皢鍥剧墖绉诲叆鎴栧鍏ュ埌姝ら」鐩€?/div>
+        </div>
+        <div class="ws-modal-actions">
+            <button class="ws-modal-btn-dim" onclick="closeNewProjectModal(
+class="ws-modal-btn-primary" id="wsCreateProjectBtn" onclick="createNewProject(
+class="sd-backdrop hidden sd-root" id="sdBackdrop">
+    <div class="sd-dialog" onclick="event.stopPropagation(
+class="sd-dialog__head">
+            <div>
+                <div class="sd-dialog__title">API 閰嶇疆</div>
+                <div class="sd-dialog__sub">渚涘簲鍟嗐€佹ā鍨嬮璁俱€佺敾甯冧笌璇煶 鈥?绉绘鑷?OpenTu 1.1.29</div>
+            </div>
+            <button class="ws-icon-btn" onclick="closeApiConfigModal(
+class="sd-layout">
+            <!-- Nav rail -->
+            <nav class="sd-nav" id="sdNav"></nav>
+
+            <!-- Main shell: wraps the provider catalogue + content panel -->
+            <div class="sd-main">
+                <div class="sd-workspace">
+                    <aside class="sd-sidebar">
+                        <div class="sd-sidebar-head">
+                            <span class="sd-sidebar-title" id="sdSidebarTitle">鑷畾涔変緵搴斿晢</span>
+                            <button class="sd-sidebar-add" id="sdAddProvider">
+                                <span class="sd-sidebar-add-icon">+</span><span>鏂板渚涘簲鍟?/span>
+                            </button>
+                        </div>
+                        <div class="sd-provider-groups" id="sdProviderList"></div>
+                    </aside>
+                    <div class="sd-content-panel" id="sdMain"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================== MODEL DISCOVERY DIALOG ===================== -->
+<div class="sd-backdrop hidden sd-root" id="sdDiscoveryModal">
+    <div class="mdd-dialog" onclick="event.stopPropagation(
+class="mdd-head">
+            <div>
+                <div class="mdd-title">鑾峰彇妯″瀷</div>
+                <div class="mdd-sub" id="mddSubtitle">浠庝笂娓告媺鍙栧彲鐢ㄦā鍨嬶紝鎸夊巶鍟嗗垎缁勯€夋嫨</div>
+            </div>
+            <div class="mdd-stats" id="mddStats"></div>
+        </div>
+        <div class="mdd-toolbar">
+            <input class="sd-input mdd-search" id="sdDiscoveryFilter" type="text" placeholder="鎼滅储妯″瀷...">
+            <div class="mdd-tabs" id="mddTypeTabs"></div>
+        </div>
+        <div class="mdd-body" id="sdDiscoveryBody"></div>
+        <div class="mdd-foot">
+            <span class="mdd-foot-count" id="sdDiscoveryCount">宸查€?0 涓ā鍨?/span>
+            <div class="mdd-foot-actions">
+                <button class="sd-ghost-button" id="sdDiscoverySelectAll">鍏ㄩ€夊綋鍓嶇瓫閫?/button>
+                <button class="sd-ghost-button" id="sdDiscoveryClearAll">鍙栨秷褰撳墠绛涢€?/button>
+                <button class="sd-ghost-button" id="sdDiscoverySelectRecommended">閫変腑鎺ㄨ崘妯″瀷</button>
+                <button class="sd-ghost-button" id="sdDiscoveryReset">娓呯┖</button>
+                <button class="sd-button--cancel sd-button" id="sdDiscoveryCancel">鍙栨秷</button>
+                <button class="sd-button" id="sdDiscoveryConfirm">娣诲姞妯″瀷</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="sd-toast" id="sdToast"></div>
+
+<script src="/static/api-config.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/api-config-discovery.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/api-config-tuzi.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/task-queue.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/ai-input-bar.js?v={{ASSET_VERSION}}"></script>
+<script src="/static/gallery.js?v={{ASSET_VERSION}}"></script>
+</body>
+</html>
+

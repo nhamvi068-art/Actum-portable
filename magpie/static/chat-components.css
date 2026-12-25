@@ -1,0 +1,1541 @@
+
+/* ══════════════════════════════════════════════════════════════════════
+   Chat panel — Vue3 components
+   The message list, composer, activity timeline and media output are Vue
+   components now (chat-components.js / chat-message.js / chat-composer.js
+   / gallery-chat-vue.js). These rules style them.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* The Vue app's mount host. The panel shell renders
+   ``<div class="chat-panel-inner"><div id="chat-app"></div></div>`` and
+   Vue replaces the host's children with ``.chat-app``.
+
+   The host is a *flex item* of ``.chat-panel-inner``, and the browser
+   default for it is ``display: block`` — so it shrinks to its content
+   height instead of filling the panel. ``.chat-app`` then resolves its
+   ``height: 100%`` against that short box, the message list never gets
+   the leftover space, and the composer floats in the middle of the
+   panel instead of sitting on its bottom edge.
+
+   Making the host a flex item that grows fixes the whole chain:
+   ``.chat-panel-inner`` -> ``#chat-app`` -> ``.chat-app`` ->
+   ``.chat-messages`` (grows) -> ``.chat-composer`` (pinned to the end).
+*/
+#chat-app {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.chat-app {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+}
+
+/* ── Messages ───────────────────────────────────────────────────── */
+
+.chat-messages {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    /* `overflow-y: auto` alone would compute `overflow-x: visible` into
+       `auto`, so a wide bubble would grow a sideways scrollbar for the WHOLE
+       list. Nothing in the column is meant to scroll sideways -- the code
+       blocks wrap instead -- so the X axis is clipped here. */
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 2px 8px;
+}
+
+.chat-error-banner {
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
+    color: var(--danger);
+    font-size: 11px;
+    line-height: 1.5;
+    padding: 7px 9px;
+}
+
+.chat-msg-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+.chat-msg-action {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 10.5px;
+    padding: 3px 7px;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.chat-msg-action:hover { background: var(--surface-soft); color: var(--text); }
+.chat-msg-action.is-danger { color: var(--danger); border-color: var(--danger); }
+.chat-msg-action.is-danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.chat-msg-action:disabled { opacity: .45; cursor: not-allowed; }
+.chat-msg-action:disabled:hover { background: transparent; color: var(--muted); }
+
+/* 图标按钮：消息下方的复制 / 重新生成 / 停止 / 编辑都是这一种。
+   正方形的轻边框小按钮 + hover 提示，比文字按钮省地方得多。 */
+.chat-msg-action--icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 22px;
+    padding: 0;
+}
+.chat-msg-action--icon .chat-msg-action-icon {
+    width: 13px;
+    height: 13px;
+    display: block;
+}
+/* 实心图标（「重新生成」用的那一个）。它没有描边，所以要跟着
+   按钮的前景色走 —— 否则在浅色按钮上会糊成一团。 */
+.chat-msg-action-icon--filled {
+    fill: currentColor;
+}
+
+/* 「重新生成」的确认态：图标按钮原地变成两个文字按钮。
+   「确定」是主动作（橙色，跟「发送」一个视觉重量），「取消」是
+   次要的 —— 它挨在「确定」右边，但不能抢戏。 */
+.chat-msg-confirm {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+.chat-msg-confirm .chat-msg-action {
+    font-size: 11px;
+    padding: 3px 9px;
+}
+
+/* 终止原因提示行。
+   「正常完成」和「回复被截断 / 轮次超限 / 工具打转」不是一回事 ——
+   后者必须明确告诉用户「内容可能不完整」，否则用户会把半截答案
+   当成完整答案。 */
+.chat-msg-stop {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+}
+.chat-msg-stop-text { color: var(--muted); }
+.chat-msg-usage {
+    font-variant-numeric: tabular-nums;
+    opacity: .75;
+}
+
+/* ç¼è¾æï¼æäºå¯¹è¯æ¬èº«æä¸ä¸ªè¾å¥æ¡ï¼ææ¬æ¥èªå¯æ¹åã */
+.chat-msg-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    align-items: flex-end;
+    max-width: 100%;
+}
+.chat-msg-edit-input {
+    width: 100%;
+    min-width: 260px;
+    resize: vertical;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.6;
+    padding: 8px 10px;
+    outline: none;
+    transition: border-color .15s;
+}
+.chat-msg-edit-input:focus { border-color: var(--accent); }
+.chat-msg-edit-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.chat-msg-error {
+    color: var(--danger);
+    font-size: 11px;
+    line-height: 1.5;
+    padding: 6px 9px;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+/* The error box carries a text line plus a retry affordance. The retry
+   button is the one thing the user can actually do about it, so it has to
+   be reachable without hunting for the input box. */
+.chat-msg-error-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.chat-msg-error-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 5px;
+}
+
+.chat-msg-error-hint {
+    color: var(--text-muted, var(--text-2));
+    font-size: 10px;
+}
+
+/* Markdown bits inside the bubble. */
+.chat-bubble h3, .chat-bubble h4 {
+    /* The heading keeps its own spacing -- it needs a little more air
+       above it than a paragraph does. The `> *` rule below would
+       otherwise flatten it to the same margin as everything else. */
+    margin: 6px 0 3px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+}
+/* The renderer emits block-level elements as SIBLINGS of the paragraphs
+   (a <pre> inside a <p> is invalid markup the parser would break up), so
+   the spacing rules are expressed as "everything gets a bottom margin
+   except the last one" rather than "paragraphs get a margin". */
+.chat-bubble > * { margin: 0 0 5px; }
+.chat-bubble > *:last-child { margin-bottom: 0; }
+/* The code block keeps a margin on BOTH sides -- it is a framed box, so it
+   needs air above and below. The selector has to out-specify the
+   `:last-child` rule above, otherwise a trailing code block would sit
+   flush against the bubble's bottom edge. */
+.chat-bubble > .chat-code { margin: 5px 0; }
+.chat-bubble ul { padding-left: 17px; }
+.chat-bubble li { margin: 1px 0; }
+.chat-bubble strong { font-weight: 700; }
+.chat-bubble em { font-style: italic; }
+.chat-code {
+    margin: 5px 0;
+    padding: 7px 9px;
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    line-height: 1.5;
+    /* The panel is a narrow column, so a long code line has to WRAP instead
+       of pushing the bubble wider than the column and forcing the reader to
+       scroll sideways. `pre-wrap` keeps the indentation and the line breaks
+       -- only the overlong lines fold.
+       `overflow-wrap: anywhere` also breaks the unbroken runs (paths, URLs,
+       hashes) that `pre-wrap` alone leaves alone. Unlike `word-break:
+       break-word` it also lowers the MIN-content width, so the bubble never
+       asks for more room than the column has. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: 100%;
+    overflow-x: auto;
+}
+.chat-code code { background: transparent; padding: 0; font-size: inherit; }
+
+/* ── Activity row (collapsed tool activity) ─────────────────────── */
+
+.chat-activity-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    background: var(--surface-soft);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 10.5px;
+    font-family: inherit;
+    padding: 3px 9px;
+    transition: background .15s, color .15s;
+}
+.chat-activity-row:hover { background: var(--surface-pill); color: var(--text); }
+.chat-activity-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-activity-icon {
+    width: 13px; height: 13px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    font-size: 9px;
+    font-weight: 700;
+    background: var(--surface-pill);
+    color: var(--muted);
+}
+.chat-activity-icon.is-running { background: var(--ink); color: #fff; }
+.chat-activity-icon.is-error { background: var(--danger); color: #fff; }
+.chat-activity-icon.is-done { background: var(--ink); color: #fff; }
+
+/* ── 生成中：让等待期有「活着」的感觉 ──────────────────────────
+ *
+ * 从按发送到上游吐出第一个 token，实测要 2~3 秒。这段时间界面上如果
+ * 纹丝不动，用户会以为没点上发送。所以这一段必须**明确地动起来**：
+ * 呼吸的点 + 流光扫过的文字 + 走动的秒表。
+ *
+ * 参考 99AI ``ActivitySummaryRow.vue`` 的 ``activity-summary-shimmer-text``。
+ */
+.chat-activity-row.is-live .chat-activity-icon {
+    animation: chat-breathe 1.4s ease-in-out infinite;
+}
+
+.chat-activity-row.is-live .chat-activity-text {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    background: linear-gradient(
+        100deg,
+        currentColor 0%,
+        currentColor 38%,
+        color-mix(in srgb, currentColor 35%, transparent) 50%,
+        currentColor 62%,
+        currentColor 100%
+    );
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: chat-shimmer 1.8s linear infinite;
+}
+
+/* 计时后缀。等得越久越能看出「还在跑」。 */
+.chat-activity-elapsed {
+    font-variant-numeric: tabular-nums;
+    opacity: .65;
+    margin-left: 1px;
+}
+
+@keyframes chat-breathe {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: .45; transform: scale(.82); }
+}
+
+@keyframes chat-shimmer {
+    from { background-position-x: 180%; }
+    to   { background-position-x: -80%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chat-activity-row.is-live .chat-activity-icon,
+    .chat-activity-row.is-live .chat-activity-text {
+        animation: none;
+    }
+    .chat-activity-row.is-live .chat-activity-text {
+        background: none;
+        color: currentColor;
+    }
+}
+
+.chat-activity-caret, .chat-tool-caret {
+    width: 0; height: 0;
+    flex: 0 0 auto;
+    border-left: 3.5px solid transparent;
+    border-right: 3.5px solid transparent;
+    border-top: 4px solid currentColor;
+    opacity: .5;
+    transition: transform .15s;
+}
+.chat-activity-caret.is-open, .chat-tool-caret.is-open { transform: rotate(180deg); }
+
+/* ── Activity panel (expanded timeline) ─────────────────────────── */
+
+.chat-activity-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+    padding: 7px 9px;
+}
+
+.chat-tool {
+    border-radius: var(--radius-sm);
+    padding: 3px 0;
+}
+.chat-tool-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-size: 11px;
+    color: var(--text);
+    min-width: 0;
+}
+.chat-tool-dot {
+    width: 6px; height: 6px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--faint);
+}
+.chat-tool-running .chat-tool-dot {
+    background: var(--ink);
+    animation: chat-blink 1.2s infinite ease-in-out;
+}
+.chat-tool-success .chat-tool-dot { background: #3aa76d; }
+.chat-tool-error .chat-tool-dot { background: var(--danger); }
+.chat-tool-dot.is-thinking { background: var(--subtle); }
+.chat-tool-name {
+    font-weight: 600;
+    /* A long tool name must give way instead of pushing the status and the
+       caret out of the panel. */
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-tool-status { color: var(--danger); font-size: 10px; }
+.chat-tool-time { color: var(--faint); font-size: 10px; margin-left: auto; }
+.chat-tool-summary {
+    color: var(--muted);
+    font-size: 10.5px;
+    padding-left: 12px;
+    word-break: break-word;
+}
+/* 「填入输入栏」那一行。
+   助手写好的提示词就在这儿等着用户拿走 —— 它是个主动作，
+   所以不能藏在展开的工具详情里。 */
+.chat-tool-fill {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 0 2px 12px;
+    flex-wrap: wrap;
+}
+.chat-tool-fill-hint {
+    color: var(--faint);
+    font-size: 10px;
+}
+/* 助手消息正文下方的「填入输入栏」。
+   工具时间线是折叠的，所以这一行不能跟着折叠 ——
+   助手写好的提示词必须一眼就能看见。 */
+.chat-msg-fill {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 0 2px;
+    flex-wrap: wrap;
+}
+/* 主按钮的变体：橙色，跟「发送」一个视觉重量 ——
+   它是这一轮里唯一能推进事情的动作。 */
+.chat-msg-action--primary {
+    color: var(--itu-orange, #f59e0b);
+    border-color: color-mix(in srgb, var(--itu-orange, #f59e0b) 45%, transparent);
+    font-weight: 600;
+}
+.chat-msg-action--primary:hover {
+    background: color-mix(in srgb, var(--itu-orange, #f59e0b) 12%, transparent);
+    color: var(--itu-orange-dark, #d97706);
+}
+.chat-tool-detail {
+    padding: 4px 0 2px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    /* Same flex-item min-width trap as the bubble: without this the row
+       keeps its min-content width and escapes the column. */
+    min-width: 0;
+}
+.chat-tool-label {
+    color: var(--faint);
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    display: block;
+    margin-bottom: 2px;
+}
+.chat-tool-args code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    color: var(--muted);
+    word-break: break-all;
+}
+.chat-tool-error {
+    color: var(--danger);
+    font-size: 10.5px;
+    line-height: 1.5;
+}
+
+.chat-thinking {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 5px;
+    margin-bottom: 3px;
+}
+.chat-thinking-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-size: 11px;
+    color: var(--text);
+}
+.chat-thinking-body {
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.55;
+    padding: 4px 0 0 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+/* ── Media output (成果文件) ────────────────────────────────────── */
+
+.chat-media {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: 100%;
+}
+.chat-media-images {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    gap: 7px;
+}
+.chat-media-item {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+    /* Clicking a result opens the full-size picture. */
+    cursor: zoom-in;
+    transition: transform .15s, border-color .15s;
+}
+.chat-media-item:hover { transform: scale(1.02); border-color: var(--subtle); }
+.chat-media-files { display: flex; flex-direction: column; gap: 5px; }
+
+/* ── 检索结果图卡 ────────────────────────────────────────────────
+ *
+ * 助手检索图库之后，结果以前是一堆纯文本行（`#12 | chair.png | ...`）。
+ * 用户没法「看着选」—— 只能从 id 里猜。
+ *
+ * 这里把检索结果铺成缩略图网格，每张带自己的标签，点一下就引用到
+ * 对话。这条链路不用离开对话。
+ */
+.chat-search-results {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 7px;
+    margin: 6px 0 2px;
+}
+.chat-search-cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-soft);
+    cursor: pointer;
+    text-align: left;
+    overflow: hidden;
+    transition: border-color .15s, background .15s;
+}
+.chat-search-cell:hover { border-color: var(--subtle); background: var(--surface); }
+.chat-search-cell img {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    border-radius: 7px;
+    background: var(--surface);
+    display: block;
+}
+.chat-search-cell__name {
+    font-size: 10px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-search-cell__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    overflow: hidden;
+    max-height: 26px;
+}
+.chat-search-cell__tag {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 9px;
+    line-height: 13px;
+    white-space: nowrap;
+}
+.chat-search-cell__action {
+    position: absolute;
+    top: 7px; right: 7px;
+    padding: 1px 6px;
+    border-radius: 9999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity .15s;
+}
+.chat-search-cell:hover .chat-search-cell__action { opacity: 1; }
+
+.chat-file-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    padding: 6px 9px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+}
+.chat-file-card:hover { background: var(--surface-soft); border-color: var(--subtle); }
+.chat-file-icon { font-size: 14px; flex: 0 0 auto; }
+.chat-file-main { flex: 1 1 auto; min-width: 0; }
+.chat-file-name {
+    font-size: 11px;
+    color: var(--text);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-file-meta { color: var(--faint); font-size: 10px; }
+.chat-file-role {
+    flex: 0 0 auto;
+    border-radius: 9999px;
+    background: var(--surface-pill);
+    color: var(--muted);
+    font-size: 9.5px;
+    padding: 2px 7px;
+}
+
+/* ── Composer ────────────────────────────────────────────────────────
+ *
+ * The composer's own styles live in ``gallery.css`` next to the canvas
+ * composer (``.ai-input-bar``) so the two input surfaces stay one
+ * design language. This file only styles the pieces that are unique to
+ * the chat panel: the reference chip and the pending attachments.
+ */
+
+/* The pinned gallery pictures. There can be MANY of them, so they live in
+   a wrapping row instead of a single card. */
+.chat-refs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: flex-start;
+}
+.chat-ref {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    /* The name can be long -- cap the card so a row of references wraps
+       instead of overflowing the 400px panel. */
+    max-width: 210px;
+    min-width: 0;
+    background: var(--surface-soft);
+    padding: 5px 8px;
+}
+.chat-ref-main { display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; }
+/* 基准主图的那张引用 —— 用紫色描边跟边框托出来。
+   提示词里的「[图1]」指的是它，用户得一眼认出来。 */
+.chat-ref.is-main {
+    border-color: #ddd6fe;
+    background: #f5f3ff;
+}
+.chat-ref-badge {
+    flex-shrink: 0;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1;
+    color: #6d28d9;
+    background: #ede9fe;
+    border: 1px solid #ddd6fe;
+    border-radius: 5px;
+    padding: 3px 4px;
+}
+.chat-ref-main img {
+    width: 26px; height: 26px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    /* The thumbnail opens the full-size picture, so it has to look
+       clickable. */
+    cursor: zoom-in;
+    flex: 0 0 26px;
+}
+.chat-ref-main img:hover { border-color: var(--subtle); }
+.chat-ref-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    color: var(--text);
+    font-weight: 600;
+}
+.chat-ref-name {
+    font-size: 10.5px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-ref-clear {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1;
+    padding: 2px 4px;
+}
+.chat-ref-clear:hover { color: var(--text); }
+/* 「全部清空」—— only worth showing when there is more than one. */
+.chat-ref-clear-all {
+    align-self: center;
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 10.5px;
+    line-height: 1;
+    padding: 5px 8px;
+    border-radius: 10px;
+}
+.chat-ref-clear-all:hover { color: var(--text); }
+
+.chat-attachment {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface);
+    padding: 4px 7px;
+    max-width: 190px;
+    /* A flex row inside a wrapping flex container: the file name has to be
+       able to shrink, and the card itself must not be pinned to a fixed
+       square -- it holds a thumbnail AND a name AND the action buttons. */
+    min-width: 0;
+}
+.chat-attachment.is-failed { border-color: var(--danger); }
+.chat-attachment img {
+    width: 26px; height: 26px;
+    flex: 0 0 26px;
+    object-fit: cover;
+    border-radius: 5px;
+    background: var(--surface-soft);
+}
+.chat-attachment-name {
+    font-size: 10.5px;
+    color: var(--muted);
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-attachment-remove, .chat-attachment-retry {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1;
+    padding: 1px 3px;
+    flex: 0 0 auto;
+}
+.chat-attachment-remove:hover { color: var(--danger); }
+.chat-attachment-retry { color: var(--danger); }
+.chat-attachment-spinner {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border);
+    border-top-color: var(--ink);
+    animation: chat-spin .7s linear infinite;
+}
+@keyframes chat-spin { to { transform: rotate(360deg); } }
+
+/* ── Empty state (welcome screen) ─────────────────────────────────
+   The welcome screen is deliberately sparse. It follows a reference
+   design: a holographic orb, a centred headline, a slim list of
+   capabilities (icon + label + chevron), and the retrieval scope
+   behind a hairline at the bottom.
+
+   The base rules live in gallery.css. This file loads later, so what is
+   here wins. */
+.chat-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+    padding: 6px 4px 2px;
+    /* The message list is a flex column, so the welcome screen would sit
+       against the top edge. The auto margins center it in the leftover
+       space instead — and collapse to 0 when the content is taller than
+       the panel, so nothing gets clipped off the top. */
+    margin: auto 0;
+    flex: 0 0 auto;
+}
+
+/* ── The aurora crystal orb ───────────────────────────────────────
+   The orb is a live canvas scene (aurora-orb.js): an aurora-pearl
+   base, a deep blue-violet core, five drifting plasma blobs, thinking
+   light ribbons, bokeh dust, a specular highlight and a 360° fresnel
+   glass rim. The CSS layer only owns the things canvas cannot do:
+   the outer breathing aura and the mouse parallax.
+
+   The orb is 56px, not the 64px of the reference — this panel is
+   400px wide, not 430px, but the real constraint is vertical: the
+   orb, the headline, four capability rows and the scope line have to
+   fit above the composer on a 720px-tall screen. */
+.chat-orb {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    border-radius: 9999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 14px;
+    animation: chat-orb-float 4.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    perspective: 600px;
+}
+/* The breathing energy field around the orb. */
+.chat-orb__aura {
+    position: absolute;
+    inset: -12px;
+    border-radius: 9999px;
+    background: radial-gradient(circle,
+        rgba(167, 139, 250, .38) 0%,
+        rgba(56, 189, 248, .24) 48%,
+        rgba(6, 182, 212, .08) 66%,
+        transparent 76%);
+    filter: blur(9px);
+    animation: chat-orb-aura 3.2s ease-in-out infinite alternate;
+    pointer-events: none;
+}
+/* The canvas stage. It carries the mouse parallax, so it needs its
+   own 3D context — the canvas itself is square and centred. The
+   canvas is bigger than the 56px box on purpose: the aurora scene
+   needs room for its glow and the sphere is drawn at 36% of the
+   canvas edge, so a 72px canvas yields a ~52px sphere — the same
+   visual size the old CSS body had. */
+.chat-orb__stage {
+    position: relative;
+    width: 72px;
+    height: 72px;
+    margin: -8px;
+    border-radius: 9999px;
+    transform-style: preserve-3d;
+    transition: transform .25s ease-out;
+}
+.chat-orb__canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 9999px;
+}
+/* Hovering a capability row lights the orb up — the engine reacts to
+   what the user is about to ask for. The canvas brightens itself via
+   setResonant(); here we only push the outer aura. */
+.chat-orb.is-resonant .chat-orb__aura {
+    background: radial-gradient(circle,
+        rgba(192, 132, 252, .55) 0%,
+        rgba(96, 165, 250, .34) 48%,
+        rgba(34, 211, 238, .12) 66%,
+        transparent 78%);
+}
+
+@keyframes chat-orb-float {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-5px) scale(1.03); }
+}
+@keyframes chat-orb-aura {
+    0% { opacity: .6; transform: scale(.9); }
+    100% { opacity: 1; transform: scale(1.14); }
+}
+
+/* The headline. Centred under the orb, it is the biggest type on the
+   screen — the welcome screen has only two pieces of information, so
+   the title has to carry the visual weight. */
+.chat-empty-heading {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text);
+    letter-spacing: -.015em;
+    text-align: center;
+    padding: 0 8px;
+}
+
+/* The capability list: icon, label, chevron. Flat rows — no cards, no
+   badges, no borders. A card per row would turn the welcome screen
+   into a wall of furniture and push the composer off the panel. */
+.chat-caps {
+    list-style: none;
+    margin: 26px 0 0;
+    padding: 0;
+    width: 100%;
+    max-width: 310px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.chat-cap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 9px 10px;
+    border: none;
+    border-radius: 11px;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background .2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.chat-cap:hover { background: rgba(17, 17, 19, .04); }
+.chat-cap__icon {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    color: var(--itu-gray-dark, #6b7280);
+    transition: color .2s ease;
+}
+.chat-cap:hover .chat-cap__icon { color: var(--text); }
+.chat-cap__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13.5px;
+    color: var(--muted);
+    transition: color .2s ease;
+}
+.chat-cap:hover .chat-cap__label { color: var(--text); }
+.chat-cap__arrow {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+    color: var(--subtle);
+    transition: transform .2s cubic-bezier(0.16, 1, 0.3, 1), color .2s ease;
+}
+.chat-cap:hover .chat-cap__arrow {
+    transform: translateX(3px);
+    color: var(--itu-gray-dark, #6b7280);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   批量生图的提取面板
+
+   它是欢迎界面里**唯一一个有状态的过程**：贴链接 → 选提取方式 →
+   提取 → 看进度 → 看结果。所以它自己带一块区域，而不是塞进输入框。
+
+   宽度跟引导列表一致（310px）—— 面板很窄，横向滚动的长图条在这
+   里反而是主内容，所以给它的宽度可以大一点。
+   ══════════════════════════════════════════════════════════════ */
+
+/* 卡片气泡在时间线里的外壳。
+   它跟助手消息一样**靠左** —— 卡片不是用户说的话，是助手递过来
+   的一张工具卡。用户说的话在右边，卡片在左边，一眼能分清。 */
+.chat-batch-entry {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+    margin: 4px 0;
+}
+
+/* 再开一张卡片的常驻入口。 */
+.chat-batch-launch {
+    display: flex;
+    justify-content: flex-start;
+    padding: 2px 0 8px;
+}
+
+/* ── 批量画布模式：上下文条 + Skill 快捷胶囊 ──────────────────────
+ *
+ * 只有在「批量画布模式」下才出现。普通模式下这个位置是空的 ——
+ * 用户随手钉的图跟批量画布没关系，不该被这里的自动同步牵扯。
+ */
+.chat-batch-context {
+    flex: 0 0 auto;
+    padding: 0 0 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.chat-batch-context-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: #6d28d9;
+    background: #f5f3ff;
+    border: 1px solid #ddd6fe;
+    border-radius: 999px;
+    padding: 4px 10px;
+}
+/* 图标是**内联 SVG**，不是 emoji。
+   emoji 靠系统字体渲染，不同操作系统各画各的，有的机器上还会
+   掉成豆腐块（乱码）。SVG 自己带字形，任何机器上都一致。 */
+.chat-batch-context-icon {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+}
+.chat-batch-context-icon svg {
+    width: 13px;
+    height: 13px;
+    display: block;
+}
+.chat-batch-context-text {
+    font-weight: 650;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 上下文条下面那排缩略图已经删掉了 —— 同一批图在输入栏的引用里
+   就有一份，看图去那儿看就行。 */
+.chat-batch-launch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-family: inherit;
+    color: var(--muted);
+    background: transparent;
+    border: 1px dashed var(--border-soft, rgba(17, 17, 19, .14));
+    border-radius: 999px;
+    cursor: pointer;
+    transition: color .16s ease, border-color .16s ease;
+}
+.chat-batch-launch-btn svg { width: 13px; height: 13px; }
+.chat-batch-launch-btn:hover {
+    color: var(--text);
+    border-color: var(--itu-gray-dark, #6b7280);
+}
+.chat-batch-card {
+    width: 100%;
+    max-width: 420px;
+    padding: 14px;
+    border: 1px solid var(--border-soft, rgba(17, 17, 19, .09));
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .6);
+}
+/* 入池之后折叠成的那一行。 */
+.chat-batch-card.is-collapsed { padding-bottom: 12px; }
+.chat-batch-collapsed-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-family: inherit;
+    font-weight: 600;
+    color: #6d28d9;
+    background: #f5f3ff;
+    border: 1px solid #ddd6fe;
+    border-radius: 999px;
+    cursor: pointer;
+}
+.chat-batch-collapsed-bar:hover { background: #ede9fe; }
+.chat-batch-collapsed-check {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #10b981; color: #fff;
+    font-size: 9px; line-height: 14px; text-align: center;
+}
+.chat-batch-badge {
+    flex: 0 0 auto;
+    padding: 1px 7px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--itu-gray-dark, #6b7280);
+    background: rgba(17, 17, 19, .06);
+    border-radius: 999px;
+}
+
+/* 卡片底部的回复框已经删掉了 —— 说话统一走底部输入栏。
+   （保留这段注释是为了说明为什么这里「空着」：
+   以前卡片里也有个「说说想怎么用这些图…」的输入框，跟底部输入栏
+   是同一个动作，两处摆着只会让人不知道该在哪儿说话。） */
+
+.chat-batch {
+    width: 100%;
+    max-width: 340px;
+    margin-top: 18px;
+    padding: 14px;
+    border: 1px solid var(--border-soft, rgba(17, 17, 19, .09));
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .6);
+}
+.chat-batch-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+.chat-batch-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    /* 标题吃掉多余空间，徽章和「✕」就贴到右边去。 */
+    flex: 1 1 auto;
+    min-width: 0;
+}
+/* 「✕」按钮 —— 把这张卡从时间线上收掉。
+   小方块，跟标题栏里的其它图标按钮一个路子。 */
+.chat-batch-close {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.chat-batch-close svg { width: 13px; height: 13px; }
+.chat-batch-close:hover {
+    background: rgba(17, 17, 19, .06);
+    color: var(--text);
+}
+.chat-batch-hint {
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--muted);
+    margin-bottom: 10px;
+}
+.chat-batch-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    color: var(--text);
+    background: var(--bg, #fff);
+    border: 1px solid var(--border-soft, rgba(17, 17, 19, .12));
+    border-radius: 9px;
+    outline: none;
+}
+.chat-batch-input:focus {
+    border-color: var(--itu-gray-dark, #6b7280);
+}
+
+/* 提取方式：两个单选。**没有「全部提取」**。 */
+.chat-batch-modes {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+.chat-batch-mode {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 8px;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--bg, #fff);
+    border: 1px solid var(--border-soft, rgba(17, 17, 19, .12));
+    border-radius: 9px;
+    cursor: pointer;
+    transition: border-color .18s ease, color .18s ease, background .18s ease;
+}
+.chat-batch-mode input {
+    margin: 0;
+    accent-color: var(--itu-gray-dark, #6b7280);
+}
+.chat-batch-mode.is-active {
+    border-color: var(--itu-gray-dark, #6b7280);
+    color: var(--text);
+    font-weight: 600;
+}
+.chat-batch-btn {
+    width: 100%;
+    margin-top: 10px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--text, #111113);
+    border: none;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: opacity .18s ease;
+}
+.chat-batch-btn:disabled { opacity: .45; cursor: default; }
+
+/* 进度条 */
+.chat-batch-progress { margin-top: 12px; }
+.chat-batch-progress-track {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(17, 17, 19, .08);
+    overflow: hidden;
+}
+.chat-batch-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--itu-gray-dark, #6b7280);
+    transition: width .3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.chat-batch-progress-text {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--subtle);
+}
+.chat-batch-error {
+    margin-top: 10px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: #b42318;
+    background: rgba(180, 35, 24, .06);
+    border: 1px solid rgba(180, 35, 24, .16);
+    border-radius: 9px;
+}
+.chat-batch-results { margin-top: 12px; }
+.chat-batch-results-head {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-bottom: 8px;
+}
+
+/* 主图：方格。 */
+.chat-batch-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+.chat-batch-grid-item {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    background: rgba(17, 17, 19, .04);
+}
+.chat-batch-grid-item img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+}
+
+/* A+：竖着接成一条长版式。
+   亚马逊的 A+ 模块本来就是**一张长图被切成若干段**，用户看到的是
+   一条从上到下的完整版式。所以这里把它们按原顺序竖着排，段与段之
+   间不留缝 —— 接缝处断一刀（is-last）是因为两个 A+ 模块本来就不挨着。 */
+.chat-batch-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(17, 17, 19, .04);
+}
+.chat-batch-strip-item {
+    position: relative;
+}
+.chat-batch-strip-item.is-last {
+    margin-bottom: 10px;
+    border-bottom: 2px dashed rgba(17, 17, 19, .14);
+}
+.chat-batch-strip-item img {
+    display: block;
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+}
+.chat-batch-strip-code {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    padding: 1px 5px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #78350f;
+    background: rgba(253, 230, 138, .92);
+    border-radius: 4px;
+}
+
+/* 暂存区里每张图上的「✕」—— 把不要的那张剔掉。
+   角标在左上（编号），「✕」在右上 —— 两个东西别叠在一起。 */
+.chat-batch-item-remove {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: rgba(17, 17, 19, .62);
+    color: #fff;
+    cursor: pointer;
+    opacity: .82;
+    transition: opacity .15s, background .15s;
+}
+.chat-batch-item-remove svg { width: 11px; height: 11px; }
+.chat-batch-item-remove:hover {
+    opacity: 1;
+    background: rgba(190, 18, 60, .92);
+}
+
+/* 暂存区的「确认入库」。 */
+.chat-batch-commit {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.chat-batch-commit-btn {
+    width: 100%;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--itu-blue, #2563eb);
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: opacity .15s, filter .15s;
+}
+.chat-batch-commit-btn:hover:not(:disabled) { filter: brightness(1.06); }
+.chat-batch-commit-btn:disabled { opacity: .5; cursor: default; }
+.chat-batch-commit-hint {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+/* The scope line. Not a card — a row of thumbnails with the scope
+   written next to it, behind a hairline that separates it from the
+   capability list. A bordered card would compete with the headline
+   for attention, and the scope is secondary information. */
+.chat-context {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    max-width: 310px;
+    margin-top: 26px;
+    padding: 14px 2px 0;
+    border-top: 1px solid var(--border-soft, rgba(17, 17, 19, .08));
+}
+.chat-context-stack { display: flex; flex-shrink: 0; gap: 4px; }
+.chat-context-stack img {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    object-fit: cover;
+    background: var(--surface-soft);
+    border: 1px solid var(--border-soft, rgba(17, 17, 19, .08));
+}
+/* Label, scope name and count sit on one line. The label is the
+   smallest, quietest thing on the row so the scope name reads first. */
+.chat-context-text {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    min-width: 0;
+}
+.chat-context-label {
+    font-size: 11.5px;
+    color: var(--muted);
+    flex-shrink: 0;
+}
+.chat-context-title {
+    font-size: 12.5px;
+    font-weight: 650;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.chat-context-count {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+/* The one-line quick chips. */
+.chat-quickchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-quickchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-card);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.chat-quickchip:hover { background: var(--surface-soft); color: var(--text); }
+/* ── History drawer ─────────────────────────────────────────────── */
+
+/* ── History dropdown menu ────────────────────────────────────────── */
+/* The history button's anchor. It is the positioning context for the
+   dropdown: `position: relative` here, `absolute` on the menu below,
+   so the menu grows out of the button the user clicked.
+
+   The menu is NOT a flex child of `.chat-app` any more — it floats
+   above the message list instead of pushing it down. */
+.chat-history-anchor {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.chat-history-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 400;
+    width: 280px;
+    max-width: calc(100vw - 24px);
+    display: flex;
+    flex-direction: column;
+    /* The MENU itself never scrolls — the list inside it does, so the
+       「历史对话 / + 新建」header stays visible while the user walks
+       through long session lists. */
+    max-height: 320px;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+}
+
+/* The menu's own scroll area — the header stays put while the list
+   scrolls under it. */
+.chat-history-menu .chat-history-list {
+    padding: 6px;
+    overflow-y: auto;
+    /* Same rule as the message stream: `overflow-y: auto` would compute
+       `overflow-x: visible` into `auto` and grow a sideways scrollbar. */
+    overflow-x: hidden;
+    min-height: 0;
+}
+
+.chat-history-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text);
+    flex: 0 0 auto;
+}
+.chat-history-main { flex: 1 1 auto; min-width: 0; cursor: pointer; }
+/* The row of the OPEN session. The template binds ``is-active`` — the
+   older rule in ``gallery.css`` targeted ``.active``, which never
+   matched anything. */
+.chat-history-row.is-active { background: var(--surface-pill); }
+.chat-history-row.is-active .chat-history-title { color: var(--ink); font-weight: 700; }
+
+/* ── 头部的新建按钮（icon） ───────────────────────────────────────
+   以前是一个写着「+ 新建」的文字胶囊（``.chat-pill-btn``）。菜单头部
+   只有一条窄窄的横栏，文字胶囊把「历史对话」这个标题挤得歪向一边。
+   现在换成 26×26 的方形 icon 按钮，跟右上角那排 icon 按钮是同一套。 */
+.chat-history-newbtn {
+    width: 26px; height: 26px;
+    flex: 0 0 auto;
+    border: 0; border-radius: 8px;
+    background: transparent; color: var(--muted);
+    cursor: pointer;
+    display: grid; place-items: center;
+    transition: background .15s, color .15s;
+}
+.chat-history-newbtn:hover { background: var(--surface-pill); color: var(--ink); }
+.chat-history-newbtn svg {
+    width: 14px; height: 14px;
+    display: block;
+}
+
+/* ── 行内的重命名 / 删除（icon） ──────────────────────────────────
+   这两个以前也是文字（「重命名」两个字 + 一个「×」）。行宽只有 280px，
+   两个字占掉将近三分之一，标题被挤成省略号。现在都换成 icon。 */
+.chat-history-action,
+.chat-history-delete {
+    width: 22px; height: 22px; padding: 0;
+    flex: 0 0 auto;
+    border: 0; border-radius: 6px;
+    background: transparent; color: var(--subtle);
+    cursor: pointer;
+    display: grid; place-items: center;
+    transition: background .15s, color .15s;
+}
+.chat-history-action:hover { background: var(--surface-soft); color: var(--ink); }
+.chat-history-delete:hover { background: rgba(190, 23, 68, 0.1); color: var(--danger); }
+/* Icon buttons hold an SVG: the 24x24 viewBox has to be scaled down to
+   fit the 22px square, otherwise it overflows the button. */
+.chat-history-action svg,
+.chat-history-delete svg {
+    width: 13px; height: 13px;
+    display: block;
+}
+
+/* ── 就地确认删除 ─────────────────────────────────────────────────
+   点一下删除按钮，那个位置就换成「✓ / ✕」两个小按钮。不用弹窗 ——
+   弹窗会盖住用户正指着的那份列表。 */
+.chat-history-confirm {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+}
+.chat-history-confirm__btn {
+    width: 22px; height: 22px; padding: 0;
+    border: 0; border-radius: 6px;
+    background: transparent; color: var(--muted);
+    cursor: pointer;
+    font-size: 12px; line-height: 1;
+    display: grid; place-items: center;
+    transition: background .15s, color .15s;
+}
+.chat-history-confirm__btn:hover { background: var(--surface-soft); color: var(--ink); }
+/* 确认删除 —— 红底，跟项目里其它危险操作一个颜色。 */
+.chat-history-confirm__btn.is-ok:hover {
+    background: var(--danger); color: #fff;
+}
+

@@ -1,0 +1,2951 @@
+/* ══════════════════════════════════════════════════════════════════════
+   Skills — the 技能 window and the chat panel's skill picker.
+
+   A skill is a directory under ``<lib>/skills/<name>/`` with a SKILL.md at
+   its root. The styles here follow the ``.pm-*`` block in gallery.css:
+   same surface, same radius, same 13px type scale.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── The window chrome ─────────────────────────────────────────────────
+ *
+ * WinBox ships a **blue** frame with a white title and white control
+ * glyphs. The 技能 window is opened on a white gallery, so the stock
+ * chrome was both ugly and unreadable: the title rendered white-on-
+ * white and the min/max/close glyphs were white-filled SVGs on a white
+ * header.
+ *
+ * These rules give the window the same light chrome the settings
+ * window has (api-config.css: `.winbox-settings-window`), but with the
+ * gallery's neutral palette instead of OpenTu's amber accent:
+ *   - a white 44px header with a hairline bottom border;
+ *   - dark title text;
+ *   - grey chips with inverted (dark) glyphs;
+ *   - 14px radius and a soft shadow;
+ *   - a z-index above the shell (the island is 120, the assistant
+ *     column 180, the sticky header 100) so the window is never
+ *     buried under the page.
+ *
+ * The class is applied by skill-manager.js when it creates the window.
+ */
+.winbox.winbox-skills-window {
+    border-radius: 14px !important;
+    overflow: hidden;
+    background: #fff;
+    /* Above the shell (120 / 180 / 190) but below the toast (9999). */
+    z-index: 1000 !important;
+    box-shadow:
+        0 32px 64px -12px rgba(15, 23, 42, .22),
+        0 16px 32px -8px rgba(15, 23, 42, .10),
+        0 0 0 1px rgba(15, 23, 42, .06);
+    transition: width .3s, height .3s, left .3s, top .3s,
+                box-shadow .2s ease;
+}
+/* Two windows share this band — the 技能 panel and the 技能管理 window —
+   and they are usually open at the same time. WinBox stacks them with an
+   inline ``z-index`` (which the ``!important`` above beats) and marks the
+   focused one with the ``focus`` class. That class is what lifts the
+   active window above its sibling, so clicking the panel really does
+   bring it to the front instead of leaving it buried. */
+.winbox.winbox-skills-window.focus {
+    z-index: 1001 !important;
+}
+
+.winbox.winbox-skills-window .wb-header {
+    display: flex;
+    /* WinBox emits the controls BEFORE the drag area (`.wb-control`
+       then `.wb-drag`), so the main axis is flipped to put the title
+       on the left and the buttons on the right. */
+    flex-direction: row-reverse;
+    align-items: center;
+    height: 44px;
+    padding: 0 10px;
+    background: #fff;
+    border-bottom: 1px solid rgba(15, 23, 42, .08);
+    border-radius: 14px 14px 0 0;
+    position: relative;
+}
+.winbox.winbox-skills-window .wb-drag {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding-left: 4px;
+    cursor: move;
+    flex: 1;
+    min-width: 0;
+    order: 2;
+}
+.winbox.winbox-skills-window .wb-title {
+    padding-left: 0;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 44px;
+    color: #0f172a;
+}
+.winbox.winbox-skills-window .wb-control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    order: 1;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 1;
+    margin-left: 8px;
+}
+/* WinBox ships white-filled glyphs meant for a coloured title bar. The
+   header here is white, so the glyphs are inverted to dark and get the
+   grey chip treatment the settings window uses. */
+.winbox.winbox-skills-window .wb-control > * {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background-size: 14px;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-color: rgba(0, 0, 0, .05);
+    border: 1px solid rgba(0, 0, 0, .05);
+    filter: invert(1) brightness(.4);
+    opacity: .85;
+    margin: 0;
+    transition: all .2s cubic-bezier(.4, 0, .2, 1);
+}
+.winbox.winbox-skills-window .wb-control > *:hover {
+    background-color: rgba(0, 0, 0, .1);
+    border-color: rgba(0, 0, 0, .1);
+    filter: invert(1) brightness(.2);
+    opacity: 1;
+    transform: scale(1.05);
+}
+.winbox.winbox-skills-window .wb-control > *:active {
+    transform: scale(.95);
+}
+.winbox.winbox-skills-window .wb-close:hover {
+    background-color: rgba(255, 59, 48, .15) !important;
+    border-color: rgba(255, 59, 48, .15) !important;
+    filter: none !important;
+    background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRjNCNzAiIHN0cm9rZT0id2lkdGgiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTYgMTlWTTY0Ii8+PHBhdGggZD0iTTkgMTlWMTgiLz48L3N2Zz4=") !important;
+    background-size: 14px !important;
+    transform: scale(.95);
+}
+
+/* The body sits below the 44px header and must not scroll itself — the
+   sidebar and the editor scroll their own lists. */
+.winbox.winbox-skills-window .wb-body {
+    top: 44px;
+    overflow: hidden;
+    background: #fff;
+    border-radius: 0 0 14px 14px;
+}
+/* The content wrapper is the single child of the body. It has to be
+   exactly as tall as the body, otherwise the editor collapses to its
+   content height and leaves a gap at the bottom of the window. */
+.winbox.winbox-skills-window .winbox-content-wrapper {
+    height: 100%;
+    padding: 0 !important;
+    overflow: hidden;
+    background: #fff;
+}
+/* The resize handles are transparent squares — keep them out of the way
+   of the rounded corners. */
+.winbox.winbox-skills-window .wb-n,
+.winbox.winbox-skills-window .wb-s,
+.winbox.winbox-skills-window .wb-e,
+.winbox.winbox-skills-window .wb-w,
+.winbox.winbox-skills-window .wb-nw,
+.winbox.winbox-skills-window .wb-ne,
+.winbox.winbox-skills-window .wb-sw,
+.winbox.winbox-skills-window .wb-se {
+    background: transparent;
+}
+
+/* The neutral palette, declared on **every** surface that floats above
+ * the gallery — the manager's root and the 技能 panel alike.
+ *
+ * They used to live only on ``.sk-root``, which meant the panel — when
+ * it was a full-screen overlay appended to ``<body>`` — inherited
+ * whatever the page happened to define. Now that the panel is a window
+ * of its own, it has to carry them too, otherwise its greys collapse
+ * to whatever the ancestor happens to have.
+ *
+ * The skills window used to carry its own ``--itu-*`` copy — the
+ * chat composer's tokens, amber accent and all. That made it the
+ * only orange surface in the app, and ``--itu-*`` never reached it
+ * anyway (those are declared on the composer), so every grey fell
+ * back to a literal and the panel looked flat. The tokens below
+ * are declared here for real and are the same neutral palette the
+ * 「创建 Skill」 dialog and the 技能 panel use.
+ *
+ * ``--sk-line`` is a **border** colour; ``--sk-pill`` is a **fill**
+ * colour and is invisible as a hairline on a white surface.
+ * Splitting the two is what turns the flat grey blocks into
+ * readable panels. */
+.skp-prompt,
+.sk-root,
+.skp {
+    --surface:        #fff;
+    --surface-soft:   #f4f4f5;
+    --surface-pill:   #efeff1;
+    --island-bg:      #f9f9fb;
+    --border:         #e6e6e9;
+    --text:           #111113;
+    --ink:            #111113;
+    --muted:          #71717a;
+    --subtle:         #a1a1aa;
+    --faint:          rgba(17, 17, 19, .36);
+    --sk-ink:         #111113;
+    --sk-text:        #111113;
+    --sk-muted:       #71717a;
+    --sk-subtle:      #a1a1aa;
+    --sk-faint:       rgba(17, 17, 19, .36);
+    --sk-line:        #e6e6e9;
+    --sk-line-strong: #d4d4d8;
+    --sk-fill:        #f4f4f5;
+    --sk-fill-soft:   #fafafa;
+    --sk-pill:        #efeff1;
+    --sk-seg-track:   #eaeaef;
+}
+
+.sk-root {
+    display: flex;
+    height: 100%;
+    overflow: hidden;
+    font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                 'Microsoft YaHei', sans-serif;
+    background: #fff;
+}
+
+/* ── Sidebar ──────────────────────────────────────────────────────── */
+
+.sk-side {
+    display: flex;
+    flex-direction: column;
+    width: 288px;
+    flex: 0 0 288px;
+    border-right: 1px solid var(--sk-line);
+    min-height: 0;
+    background: var(--sk-fill-soft);
+}
+
+.sk-side__tools {
+    padding: 12px 12px 8px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sk-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--sk-line);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--sk-subtle);
+    transition: border-color .15s, background .15s;
+}
+.sk-search:focus-within {
+    border-color: var(--sk-line-strong);
+    background: #fff;
+}
+.sk-search__input {
+    border: none;
+    outline: none;
+    background: transparent;
+    font-size: 12.5px;
+    color: var(--sk-text);
+    width: 100%;
+    min-width: 0;
+}
+
+/* The filter row: the kind chips plus the 「只看已启用」 toggle. */
+.sk-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+.sk-filter__chip {
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--sk-muted);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 3px 8px;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.sk-filter__chip:hover { color: var(--sk-ink); background: var(--sk-fill); }
+.sk-filter__chip.is-active {
+    background: var(--sk-ink);
+    color: #fff;
+    font-weight: 600;
+}
+.sk-filter__toggle {
+    border: 1px solid var(--sk-line);
+    border-radius: 9999px;
+    background: #fff;
+    color: var(--sk-muted);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 3px 9px;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.sk-filter__toggle:hover { color: var(--sk-ink); border-color: var(--sk-line-strong); }
+.sk-filter__toggle.is-active {
+    background: var(--sk-ink);
+    border-color: var(--sk-ink);
+    color: #fff;
+    font-weight: 600;
+}
+
+.sk-side__list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 0 8px 8px;
+    min-height: 0;
+}
+
+/* ── A skill in the list ────────────────────────────────────────────
+ *
+ * The row carries everything the user needs to recognise a skill:
+ * the cover (or the first letter), the Chinese name, the folder name
+ * as the id, the description, the kind and the file count. The two
+ * controls on the right — the star and the enable switch — act on the
+ * skill **without opening it**, so the list is not a read-only view
+ * with the actions hidden three levels deep.
+ */
+.sk-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 8px 9px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: transparent;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+}
+.sk-item:hover { background: var(--sk-fill); }
+.sk-item.is-active {
+    background: #fff;
+    border-color: var(--sk-line);
+    box-shadow: 0 1px 3px rgba(17, 17, 19, .06);
+}
+.sk-item:focus-visible {
+    outline: 2px solid var(--sk-subtle);
+    outline-offset: -2px;
+}
+
+.sk-item__cover {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    border-radius: 9px;
+    overflow: hidden;
+    background: linear-gradient(135deg, #eb8d5b 0%, #f0a05f 55%, #e97f3f 100%);
+    display: grid;
+    place-items: center;
+    /* The cover is one half of the row's click target — it opens the
+       skill just like the text does. */
+    cursor: pointer;
+}
+.sk-item__cover:focus-visible,
+.sk-item__main:focus-visible {
+    outline: 2px solid var(--sk-subtle);
+    outline-offset: -2px;
+}
+.sk-item__cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.sk-item__initial {
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+}
+
+.sk-item__main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    /* The text is the other half of the row's click target. It is a
+       ``<span>`` (not a button) so the star and the switch can sit next
+       to it as real buttons without nesting interactive elements. */
+    text-align: left;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    color: inherit;
+    cursor: pointer;
+    padding: 0;
+}
+.sk-item__name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--sk-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* The folder name under the Chinese name. It is a path, so it is
+   monospaced and dimmed — it is an identifier, not a title. */
+.sk-item__id {
+    font-size: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--sk-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sk-item__desc {
+    font-size: 11px;
+    color: var(--sk-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 1px;
+}
+.sk-item__tags {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 3px;
+}
+.sk-tag {
+    font-size: 10px;
+    line-height: 1.6;
+    padding: 0 6px;
+    border-radius: 9999px;
+    background: var(--sk-fill);
+    color: var(--sk-muted);
+}
+.sk-item__files {
+    font-size: 10px;
+    color: var(--sk-faint);
+}
+
+.sk-item__side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    padding-top: 2px;
+}
+
+/* The star. It is the same affordance as in the 技能 panel, so the
+   two surfaces behave the same way. */
+.sk-star {
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--sk-subtle);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: background .15s, color .15s;
+}
+.sk-star:hover { background: var(--sk-pill); color: var(--sk-ink); }
+.sk-star.is-on { color: #f59e0b; }
+.sk-star.is-on svg { fill: currentColor; }
+
+/* The enable switch. Clicking it flips the skill on or off right
+   away — the user does not have to open the skill to find the
+   「停用」 button. */
+.sk-switch {
+    position: relative;
+    width: 30px;
+    height: 17px;
+    border: 0;
+    border-radius: 9999px;
+    background: var(--sk-seg-track);
+    cursor: pointer;
+    padding: 0;
+    transition: background .18s;
+}
+.sk-switch:hover { background: var(--sk-line-strong); }
+.sk-switch__knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(17, 17, 19, .22);
+    transition: transform .18s cubic-bezier(.2, .8, .3, 1);
+}
+.sk-switch.is-on { background: #16a34a; }
+.sk-switch.is-on:hover { background: #15803d; }
+.sk-switch.is-on .sk-switch__knob { transform: translateX(13px); }
+.sk-switch--lg { width: 36px; height: 20px; }
+.sk-switch--lg .sk-switch__knob { width: 16px; height: 16px; }
+.sk-switch--lg.is-on .sk-switch__knob { transform: translateX(16px); }
+
+.sk-empty {
+    padding: 28px 12px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--sk-muted);
+    line-height: 1.6;
+}
+
+.sk-side__foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--sk-line);
+    background: #fff;
+    flex-shrink: 0;
+}
+.sk-side__foot .sk-btn { flex: 1 1 auto; justify-content: center; }
+/* 「新建技能」是主操作，占满一整行；「导入」和「导出」并排放在下面
+   —— 侧边栏只有 288px 宽，三个按钮挤在一行会把字挤掉。 */
+.sk-side__foot .sk-btn--wide { flex: 1 0 100%; }
+
+/* ── The editor ───────────────────────────────────────────────────── */
+
+.sk-editor {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+    background: #fff;
+}
+
+/* The head: the name, the dirty marker, the enable switch and the
+   save button. It is outside the scrolling body so 「保存」 is always
+   reachable, no matter how long the form is. */
+.sk-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px 10px;
+    border-bottom: 1px solid var(--sk-line);
+    flex-shrink: 0;
+}
+.sk-head__title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.sk-head__name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--sk-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sk-head__id {
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--sk-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sk-head__id--new { color: var(--sk-subtle); font-style: italic; }
+.sk-head__dirty {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #b45309;
+    background: rgba(245, 158, 11, .12);
+    border-radius: 9999px;
+    padding: 1px 7px;
+    flex: 0 0 auto;
+}
+.sk-head__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+/* The head of an empty window — just a title, no actions. */
+.sk-head--empty { border-bottom: 0; }
+
+/* The tab bar. It sits under the head and does not scroll. */
+.sk-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--sk-line);
+    flex-shrink: 0;
+}
+.sk-tab {
+    position: relative;
+    border: 0;
+    background: transparent;
+    padding: 9px 10px;
+    color: var(--sk-muted);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color .15s;
+}
+.sk-tab:hover { color: var(--sk-ink); }
+.sk-tab.is-active { color: var(--sk-ink); font-weight: 700; }
+.sk-tab.is-active::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--sk-ink);
+}
+
+.sk-editor__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 18px 22px;
+}
+.sk-editor--empty {
+    align-items: center;
+    justify-content: center;
+}
+
+.sk-emptybox {
+    max-width: 420px;
+    text-align: center;
+}
+.sk-emptybox__title {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--sk-ink);
+}
+.sk-emptybox__text {
+    margin: 0 0 16px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--sk-muted);
+}
+.sk-emptybox__actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+}
+
+/* ── The form ─────────────────────────────────────────────────────── */
+
+.sk-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    max-width: 620px;
+}
+
+.sk-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.sk-field__label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--sk-muted);
+}
+.sk-field__hint {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--sk-subtle);
+}
+.sk-note {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--sk-muted);
+}
+.sk-note--warn {
+    color: #b45309;
+    background: rgba(245, 158, 11, .08);
+    border: 1px solid rgba(245, 158, 11, .22);
+    border-radius: 9px;
+    padding: 8px 10px;
+}
+
+.sk-input,
+.sk-textarea {
+    width: 100%;
+    border: 1px solid var(--sk-line);
+    border-radius: 10px;
+    padding: 8px 11px;
+    font-size: 13px;
+    color: var(--sk-text);
+    background: #fff;
+    outline: none;
+    font-family: inherit;
+    transition: border-color .15s, box-shadow .15s;
+}
+.sk-input:hover { border-color: var(--sk-line-strong); }
+.sk-input:focus,
+.sk-textarea:focus {
+    border-color: var(--sk-subtle);
+    box-shadow: 0 0 0 3px rgba(17, 17, 19, .05);
+}
+.sk-textarea {
+    resize: vertical;
+    min-height: 84px;
+    line-height: 1.65;
+}
+.sk-textarea--idea { min-height: 64px; }
+
+/* The Chinese name is the primary field — the user reads it every day,
+   so it gets the stronger colour and the bigger type. */
+.sk-input--display {
+    font-weight: 600;
+    font-size: 14px;
+}
+/* The folder name is a path — it has to read as secondary. */
+.sk-input--name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: var(--sk-muted);
+    background: var(--sk-fill-soft);
+}
+.sk-input--name:focus { color: var(--sk-text); background: #fff; }
+
+.sk-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.sk-chip {
+    border: 1px solid var(--sk-line);
+    border-radius: 9999px;
+    background: #fff;
+    color: var(--sk-muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 13px;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.sk-chip:hover { color: var(--sk-ink); border-color: var(--sk-subtle); }
+.sk-chip.is-active {
+    background: var(--sk-ink);
+    border-color: var(--sk-ink);
+    color: #fff;
+    font-weight: 600;
+}
+
+/* The cover picker. */
+.sk-cover {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.sk-cover__preview {
+    width: 60px;
+    height: 60px;
+    flex: 0 0 60px;
+    border-radius: 12px;
+    border: 1px solid var(--sk-line);
+    background: var(--sk-fill-soft);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    color: var(--sk-subtle);
+}
+.sk-cover__preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.sk-cover__body {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.sk-cover__body .sk-field__hint { flex: 1 1 100%; }
+
+/* ── Files ────────────────────────────────────────────────────────── */
+
+.sk-files {
+    display: grid;
+    grid-template-columns: 188px 1fr;
+    gap: 12px;
+    align-items: start;
+    min-height: 340px;
+}
+.sk-files__list {
+    border: 1px solid var(--sk-line);
+    border-radius: 12px;
+    background: var(--sk-fill-soft);
+    padding: 8px;
+    max-height: 460px;
+    overflow-y: auto;
+}
+.sk-files__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--sk-subtle);
+    margin-bottom: 6px;
+    padding-left: 2px;
+}
+.sk-files__add {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--sk-subtle);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: background .15s, color .15s;
+}
+.sk-files__add:hover { background: var(--sk-pill); color: var(--sk-ink); }
+.sk-file {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sk-text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    padding: 6px 7px;
+    cursor: pointer;
+    transition: background .15s;
+}
+.sk-file:hover { background: var(--sk-pill); }
+.sk-file.is-active {
+    background: #fff;
+    color: var(--sk-ink);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(17, 17, 19, .07);
+}
+/* The file name can be longer than the narrow column — it has to be
+   able to shrink, or it pushes the delete button out of the row. */
+.sk-file__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* A row is the file button plus its delete button. The button fills the
+   row so clicking anywhere on the name selects the file. */
+.sk-file-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+.sk-file-row .sk-file { flex: 1 1 auto; min-width: 0; }
+.sk-file__icon {
+    display: grid;
+    place-items: center;
+    color: var(--sk-subtle);
+    flex: 0 0 auto;
+}
+.sk-file.is-active .sk-file__icon { color: var(--sk-ink); }
+
+.sk-files__editor {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.sk-files__bar {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+.sk-files__name {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--sk-ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.sk-files__hint {
+    font-size: 11px;
+    color: var(--sk-subtle);
+}
+.sk-code {
+    width: 100%;
+    min-height: 340px;
+    border: 1px solid var(--sk-line);
+    border-radius: 12px;
+    outline: none;
+    resize: vertical;
+    padding: 11px 13px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--sk-text);
+    background: #fff;
+    tab-size: 4;
+}
+.sk-code:focus {
+    border-color: var(--sk-subtle);
+    box-shadow: 0 0 0 3px rgba(17, 17, 19, .05);
+}
+
+/* ── Run panel ───────────────────────────────────────────────────── */
+
+.sk-run {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 620px;
+}
+.sk-run__controls {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+.sk-run__controls .sk-select { flex: 0 0 auto; }
+.sk-run__controls .sk-input { flex: 1 1 auto; min-width: 0; }
+.sk-run__output {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--sk-line);
+    border-radius: 10px;
+    background: var(--sk-fill-soft);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--sk-text);
+    max-height: 320px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────── */
+
+.sk-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--sk-line);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--sk-text);
+    font-size: 12.5px;
+    font-family: inherit;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, color .15s;
+}
+.sk-btn:hover { background: var(--sk-fill); border-color: var(--sk-line-strong); }
+.sk-btn:disabled { opacity: .45; cursor: not-allowed; }
+.sk-btn:disabled:hover { background: #fff; border-color: var(--sk-line); }
+.sk-btn--primary {
+    background: var(--sk-ink);
+    border-color: var(--sk-ink);
+    color: #fff;
+}
+.sk-btn--primary:hover { background: #27272A; border-color: #27272A; }
+.sk-btn--primary:disabled:hover { background: var(--sk-ink); border-color: var(--sk-ink); }
+/* The save button while there are unsaved changes. It is the one
+   control the user has to notice, so it gets the amber accent — the
+   only place in this window where a colour means something. */
+.sk-btn--primary.is-dirty {
+    background: #d97706;
+    border-color: #d97706;
+}
+.sk-btn--primary.is-dirty:hover { background: #b45309; border-color: #b45309; }
+.sk-btn--danger { color: #dc2626; border-color: rgba(220, 38, 38, .3); }
+.sk-btn--danger:hover { background: rgba(220, 38, 38, .08); }
+.sk-btn--ghost { border-color: transparent; color: var(--sk-muted); }
+.sk-btn--ghost:hover { background: var(--sk-fill); border-color: transparent; }
+.sk-btn--icon {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+    color: var(--sk-muted);
+}
+.sk-btn--icon:hover { background: var(--sk-fill); border-color: transparent; color: var(--sk-ink); }
+.sk-btn--block { width: 100%; justify-content: center; }
+
+.sk-select {
+    border: 1px solid var(--sk-line);
+    border-radius: 9px;
+    padding: 6px 9px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: #fff;
+    color: var(--sk-text);
+    outline: none;
+}
+
+/* ── The 「⋯」 menu ─────────────────────────────────────────────── */
+
+.sk-more {
+    position: fixed;
+    z-index: 3400;
+    min-width: 156px;
+    padding: 5px;
+    border: 1px solid var(--sk-line);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 16px 40px -8px rgba(17, 17, 19, .22),
+                0 3px 10px rgba(17, 17, 19, .07);
+}
+.sk-more__item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sk-text);
+    font-family: inherit;
+    font-size: 12.5px;
+    padding: 8px 9px;
+    cursor: pointer;
+    transition: background .15s;
+}
+.sk-more__item:hover { background: var(--sk-fill-soft); }
+.sk-more__item--danger { color: #dc2626; }
+.sk-more__item--danger:hover { background: rgba(220, 38, 38, .08); }
+
+/* The stage holds the form panel and the AI drawer.
+ *
+ * The drawer is ``position: absolute`` inside the stage, so it covers
+ * the form but **not** the editor's head — the 「保存」 button has to
+ * stay reachable while the drawer is open. It used to be a child of
+ * ``.sk-editor``, which made it cover the head too.
+ */
+.sk-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.sk-stage > .sk-editor__body {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+/* ── The AI drawer ─────────────────────────────────────────────────
+ *
+ * The AI panel used to REPLACE the whole editor: once it was open the
+ * user lost the skill they were editing, and a failed generation threw
+ * the idea away with it. It is a drawer now — the editor stays visible
+ * underneath and the draft is applied on top of it.
+ */
+.sk-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(420px, 60%);
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border-left: 1px solid var(--sk-line);
+    box-shadow: -12px 0 32px -12px rgba(17, 17, 19, .16);
+    z-index: 5;
+    animation: sk-drawer-in .18s cubic-bezier(.2, .8, .3, 1);
+}
+@keyframes sk-drawer-in {
+    from { opacity: 0; transform: translateX(16px); }
+    to   { opacity: 1; transform: none; }
+}
+.sk-drawer__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--sk-line);
+    flex-shrink: 0;
+}
+.sk-drawer__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--sk-ink);
+    flex: 1 1 auto;
+}
+.sk-drawer__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+/* The row of actions under the idea box. */
+.sk-drawer__actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.sk-drawer__hint {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--sk-muted);
+}
+
+/* ── Errors, warnings, the AI draft ──────────────────────────────── */
+
+.sk-error {
+    border: 1px solid rgba(220, 38, 38, .35);
+    border-radius: 9px;
+    background: rgba(220, 38, 38, .06);
+    color: #dc2626;
+    font-size: 12px;
+    line-height: 1.55;
+    padding: 8px 10px;
+}
+
+.sk-warnings {
+    margin: 0;
+    padding: 8px 10px 8px 26px;
+    border: 1px solid rgba(245, 158, 11, .3);
+    border-radius: 9px;
+    background: rgba(245, 158, 11, .07);
+    color: #b45309;
+    font-size: 11.5px;
+    line-height: 1.6;
+}
+
+.sk-draft {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.sk-draft__head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.sk-draft__name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--sk-ink);
+}
+.sk-draft__id {
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--sk-faint);
+}
+.sk-draft__desc {
+    font-size: 12px;
+    color: var(--sk-muted);
+}
+.sk-draft-file {
+    border: 1px solid var(--sk-line);
+    border-radius: 9px;
+    overflow: hidden;
+}
+.sk-draft-file summary {
+    padding: 7px 10px;
+    background: var(--sk-fill-soft);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    cursor: pointer;
+}
+.sk-draft-code {
+    margin: 0;
+    padding: 9px 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--sk-text);
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.sk-draft__actions {
+    display: flex;
+    gap: 6px;
+}
+/* ── Toast ───────────────────────────────────────────────────────── */
+
+.sk-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translateX(-50%);
+    z-index: 9999;
+    background: rgba(17, 24, 39, .92);
+    color: #fff;
+    font-size: 12.5px;
+    line-height: 1.5;
+    padding: 8px 14px;
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, .22);
+    max-width: 80vw;
+}
+.sk-toast--error { background: rgba(185, 28, 28, .94); }
+
+/* ── The text-input dialog ─────────────────────────────────────────────
+ *
+ * Chromium's ``window.prompt`` is disabled inside the Electron webview,
+ * so asking for a line of text needs a real DOM dialog. See
+ * ``skill-prompt.js``.
+ *
+ * The layer has to clear **every** interactive panel in the app, not just
+ * the ones it was written for: the settings window's right-click menu
+ * (``.sd-context-menu``, 20000) and the three-column model board
+ * (``.sd-route-model-dropdown``, 12000) both sit above the old 10000 —
+ * a confirm box opened from inside one of them was rendered *underneath*
+ * it, so the buttons could not be clicked.
+ */
+.skp-prompt {
+    position: fixed;
+    inset: 0;
+    z-index: 20050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, .38);
+    animation: skp-prompt-in .14s ease-out;
+}
+@keyframes skp-prompt-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+.skp-prompt__box {
+    width: min(420px, 88vw);
+    background: #fff;
+    border-radius: 16px;
+    padding: 18px 18px 14px;
+    box-shadow: 0 24px 48px -12px rgba(15, 23, 42, .30);
+    animation: skp-prompt-pop .16s ease-out;
+}
+@keyframes skp-prompt-pop {
+    from { transform: translateY(6px) scale(.98); opacity: 0; }
+    to { transform: none; opacity: 1; }
+}
+.skp-prompt__title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: #111113;
+    margin-bottom: 10px;
+}
+.skp-prompt__body {
+    margin: -4px 0 2px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #52525b;
+}
+.skp-prompt__input {
+    width: 100%;
+    border: 1px solid #e6e6e9;
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 13px;
+    font-family: inherit;
+    color: #111113;
+    background: #fff;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+}
+.skp-prompt__input:focus {
+    border-color: #a1a1aa;
+    box-shadow: 0 0 0 3px rgba(17, 17, 19, .05);
+}
+.skp-prompt__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+/* Preview-owned confirm dialogs are appended to <body>, so they don't
+   inherit the .lightbox dark tokens. Scope every override to an open
+   lightbox and keep the main action explicitly visible even when
+   --sk-ink is unavailable on the detached prompt root. */
+body.lightbox-open .skp-prompt {
+    background: rgba(0,0,0,.55);
+}
+body.lightbox-open .skp-prompt__box {
+    color: #f5f3f0;
+    background: #201c1a;
+    border: 1px solid rgba(255,255,255,.14);
+    box-shadow: 0 24px 48px -12px rgba(0,0,0,.6);
+}
+body.lightbox-open .skp-prompt__title {
+    color: #f5f3f0;
+}
+body.lightbox-open .skp-prompt__body {
+    color: rgba(245,243,240,.68);
+}
+body.lightbox-open .skp-prompt__input {
+    color: #f5f3f0;
+    background: rgba(255,255,255,.07);
+    border-color: rgba(255,255,255,.14);
+}
+body.lightbox-open .skp-prompt__input::placeholder {
+    color: rgba(245,243,240,.48);
+}
+body.lightbox-open .skp-prompt__input:focus {
+    border-color: #fbbf24;
+    box-shadow: 0 0 0 3px rgba(251,191,36,.14);
+}
+body.lightbox-open .skp-prompt .sk-btn {
+    color: #f5f3f0;
+    background: rgba(255,255,255,.08);
+    border-color: rgba(255,255,255,.14);
+}
+body.lightbox-open .skp-prompt .sk-btn:hover {
+    color: #f5f3f0;
+    background: rgba(255,255,255,.12);
+    border-color: rgba(255,255,255,.2);
+}
+body.lightbox-open .skp-prompt .sk-btn:disabled:hover {
+    background: rgba(255,255,255,.08);
+    border-color: rgba(255,255,255,.14);
+}
+body.lightbox-open .skp-prompt .sk-btn--primary,
+body.lightbox-open .skp-prompt .sk-btn--primary:disabled:hover {
+    color: #171412;
+    background: #fbbf24;
+    border-color: #fbbf24;
+}
+body.lightbox-open .skp-prompt .sk-btn--primary:hover {
+    color: #171412;
+    background: #fcd34d;
+    border-color: #fcd34d;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   Chat panel — the Skill button, its picker and the create dialog
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── The button on the composer ────────────────────────────────────── */
+
+/* The Skill button is an icon-only button now — the same square-ish
+   affordance as the 「+」 attach button next to it, so the two read as
+   a pair of tool buttons. The label 「技能」 used to sit next to the
+   mark; it is gone, so the tooltip and the aria-label carry the name
+   instead. */
+.chat-skill-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px; height: 30px;
+    flex: 0 0 auto;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    /* The attach button next to it uses ``--itu-gray-dark``. The two
+       sit shoulder to shoulder, so they take their resting colour from
+       the same variable — otherwise they read as a matched pair with
+       slightly different greys. */
+    color: var(--itu-gray-dark, #6b7280);
+    cursor: pointer;
+    padding: 0;
+    transition: background .2s ease, color .2s ease, transform .2s ease;
+}
+.chat-skill-btn:hover {
+    background: var(--itu-gray-light, #f3f4f6);
+    color: var(--itu-orange, #f59e0b);
+}
+.chat-skill-btn:active { transform: scale(.95); }
+/* Pinned skills: the button carries a filled background. It comes
+   after the hover rule so the pressed state keeps its own colour. */
+.chat-skill-btn.is-active,
+.chat-skill-btn.is-active:hover {
+    background: var(--surface-pill);
+    color: var(--ink);
+}
+/* The grid mark. It matches the 「通用」 entry in the picker, so the
+   button and the panel it opens share one visual language. */
+.chat-skill-btn__icon {
+    width: 15px; height: 15px;
+    display: block;
+}
+/* How many skills are pinned. It sits on the top-right corner of the
+   button — a dot keeps the button's width stable, so the box does not
+   jump when the count changes. */
+.chat-skill-btn__badge {
+    position: absolute;
+    top: -2px; right: -3px;
+    display: inline-grid;
+    place-items: center;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 9999px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* ── The picker popover ─────────────────────────────────────────────
+ *
+ * It opens UPWARD from the composer — the composer sits at the bottom
+ * of the panel, so there is no room below it. The composer is the
+ * positioned ancestor (see the `position: relative` on
+ * `.chat-composer` in gallery.css).
+ */
+/* The popover itself.
+ *
+ * It is TELEPORTED to <body> and positioned with ``position: fixed``
+ * against the skill button's rect (see ``updatePopPosition`` in
+ * chat-composer.js). It used to be an absolutely-positioned child of
+ * the composer, which pinned it to the whole input bar and made it
+ * open upward from the bar's top edge — far away from the button the
+ * user actually clicked.
+ */
+.chat-skill-pop {
+    z-index: 3200;
+    /* Left/top come from the inline style the component sets. */
+    width: max-content;
+    min-width: 232px;
+    max-width: min(280px, calc(100vw - 16px));
+    display: flex;
+    flex-direction: column;
+    max-height: min(440px, 62vh);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 12px 36px rgba(17, 17, 19, .14),
+                0 2px 8px rgba(17, 17, 19, .06);
+    overflow: hidden;
+    font-size: 11px;
+}
+
+/* The head row: 「Skill」 on the left, the create action on the right. */
+.chat-skill-pop__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 12px 9px;
+    flex-shrink: 0;
+}
+.chat-skill-pop__title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: .01em;
+}
+.chat-skill-pop__spacer { flex: 1 1 auto; }
+.chat-skill-pop__create {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    background: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .15s, border-color .15s;
+}
+.chat-skill-pop__create:hover {
+    background: var(--surface-pill);
+    border-color: var(--subtle);
+}
+.chat-skill-pop__create svg { width: 11px; height: 11px; }
+
+/* The group tabs: 「通用」/「收藏我的」/「全部」.
+ *
+ * These used to be a rail down the LEFT side, which made the popover a
+ * two-column panel — the list got squeezed into a narrow strip and the
+ * whole thing stopped reading as a menu hanging off a button. They are
+ * now a single row of tabs above the list.
+ */
+.chat-skill-pop__tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 8px 8px;
+    flex-shrink: 0;
+}
+.chat-skill-pop__tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 4px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: color .15s, background .15s;
+}
+.chat-skill-pop__tab:hover { color: var(--ink); }
+.chat-skill-pop__tab.is-active {
+    background: var(--surface-soft);
+    color: var(--ink);
+    font-weight: 600;
+}
+/* The count next to a tab label. */
+.chat-skill-pop__tabcount {
+    margin-left: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+}
+.chat-skill-pop__tab.is-active .chat-skill-pop__tabcount { color: var(--muted); }
+
+/* The search row: a magnifier and the 「搜索 Skill」 placeholder. */
+.chat-skill-pop__searchrow {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 8px 8px;
+    flex-shrink: 0;
+}
+.chat-skill-pop__searchicon {
+    position: absolute;
+    left: 8px;
+    width: 12px;
+    height: 12px;
+    color: var(--subtle);
+    pointer-events: none;
+}
+.chat-skill-pop__search {
+    width: 100%;
+    height: 28px;
+    padding: 0 9px 0 26px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-soft);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 11px;
+    outline: none;
+    transition: background .15s, border-color .15s;
+}
+.chat-skill-pop__search::placeholder { color: var(--subtle); }
+.chat-skill-pop__search:focus {
+    background: var(--surface);
+    border-color: var(--subtle);
+}
+
+/* The list. */
+.chat-skill-pop__list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    min-height: 0;
+    padding: 0 6px 6px;
+}
+/* The row.
+ *
+ * It is a ``div role="button"`` rather than a ``<button>`` because it
+ * contains the star and the rename buttons — HTML forbids interactive
+ * elements inside a button, and nested buttons misbehave (clicking the
+ * inner one fires the outer one too).
+ */
+.chat-skill-pop__item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 8px 8px;
+    transition: background .15s;
+}
+.chat-skill-pop__item:hover { background: var(--surface-soft); }
+/* The keyboard focus ring — a ``div`` does not get one for free. */
+.chat-skill-pop__item:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+}
+
+/* The cover thumbnail. A skill without one gets a letter tile. */
+.chat-skill-pop__cover {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    border-radius: 9px;
+    overflow: hidden;
+    background: var(--surface-pill);
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+.chat-skill-pop__cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+/* The text block of one skill row: name, id, description.
+ *
+ * It used to be called ``__main`` — the same name the two-column grid
+ * container used to have. The two collided, and the container's grid
+ * rules landed on the text span. */
+.chat-skill-pop__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.chat-skill-pop__name {
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* The id next to the name: /pixar-animated-ad-creator */
+.chat-skill-pop__id {
+    font-size: 9.5px;
+    color: var(--faint);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-skill-pop__desc {
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.5;
+    margin-top: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+/* The pinned state: a filled check on the right. */
+.chat-skill-pop__tick {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    margin-top: 11px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    color: var(--subtle);
+}
+.chat-skill-pop__item.is-on .chat-skill-pop__tick {
+    background: var(--ink);
+    color: #fff;
+}
+/* The star that moves a skill into 「收藏我的」. */
+.chat-skill-pop__star {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    margin-top: 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--subtle);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: color .15s, background .15s;
+}
+.chat-skill-pop__star:hover { background: var(--surface-pill); color: var(--ink); }
+.chat-skill-pop__star.is-on { color: #f59e0b; }
+/* 「改成中文名」：给技能设一个中文显示名。 */
+.chat-skill-pop__rename {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    margin-top: 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--subtle);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: color .15s, background .15s;
+}
+.chat-skill-pop__rename:hover { background: var(--surface-pill); color: var(--ink); }
+
+/* 「改成中文名」就地编辑：名字那一行变成一个输入框。
+ *
+ * 以前改名字要弹一个对话框，把整个列表都盖住 —— 用户看不见自己
+ * 改的是哪一个技能。现在输入框就长在名字那一行上。 */
+.chat-skill-pop__nameinput {
+    width: 100%;
+    height: 22px;
+    padding: 0 7px;
+    border: 1px solid var(--skp-orange, #f59e0b);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 22px;
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, .16);
+}
+.chat-skill-pop__nameinput::placeholder {
+    color: var(--faint);
+    font-weight: 400;
+}
+.chat-skill-pop__nameinput:focus {
+    border-color: var(--skp-orange, #f59e0b);
+}
+/* 正在改名的这一行：把它标出来，免得用户忘了自己在改哪一个。 */
+.chat-skill-pop__item.is-renaming {
+    background: var(--surface-soft);
+    cursor: default;
+}
+.chat-skill-pop__tag {
+    flex: 0 0 auto;
+    align-self: center;
+    font-size: 9px;
+    color: var(--faint);
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    padding: 0 5px;
+}
+.chat-skill-pop__empty {
+    padding: 22px 12px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.6;
+}
+
+/* The foot bar was removed: the 「创作与管理」 entry moved up into the
+   head row (next to 「创建」) as the 「全部」 button. */
+
+/* The selected-skill chips above the textarea. */
+.chat-skill-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    background: var(--surface-soft);
+    color: var(--text);
+    font-size: 10.5px;
+    padding: 2px 5px 2px 9px;
+}
+.chat-skill-chip__remove {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1;
+    padding: 1px 3px;
+}
+.chat-skill-chip__remove:hover { color: var(--danger); }
+.chat-skill-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   The 「创建 Skill」 dialog
+   ══════════════════════════════════════════════════════════════════════ */
+
+.skd-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(17, 17, 19, .32);
+    backdrop-filter: blur(2px);
+    animation: skd-fade .16s ease;
+}
+@keyframes skd-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.skd {
+    width: 100%;
+    max-width: 860px;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: 0 28px 70px -16px rgba(17, 17, 19, .30);
+    overflow: hidden;
+    animation: skd-rise .18s cubic-bezier(.2, .8, .3, 1);
+}
+/* The import page has everything on one screen — it needs more room. */
+.skd--wide { max-width: 1040px; }
+@keyframes skd-rise {
+    from { opacity: 0; transform: translateY(8px) scale(.99); }
+    to   { opacity: 1; transform: none; }
+}
+
+.skd__head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 20px 12px;
+    flex-shrink: 0;
+}
+.skd__title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+}
+/* The hint next to the title: 「输入内容或上传 SKILL.md 文件」.
+   It is a button — clicking it hands the form over to the AI draft. */
+.skd__headhint {
+    border: 0;
+    background: transparent;
+    padding: 3px 6px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 11.5px;
+    color: var(--subtle);
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.skd__headhint:hover {
+    background: var(--surface-pill);
+    color: var(--ink);
+}
+.skd__spacer { flex: 1 1 auto; }
+.skd__close {
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--subtle);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: background .15s, color .15s;
+}
+.skd__close:hover { background: var(--surface-soft); color: var(--ink); }
+
+/* The two columns: the step rail on the left, the active step's form
+   on the right. The rail is a fixed-width column that never scrolls;
+   the form column is the only one that does. */
+.skd__main {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 208px 1fr;
+}
+.skd__railwrap {
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--island-bg, #F9F9FB);
+    border-right: 1px solid var(--border);
+}
+.skd__rail {
+    padding: 14px 10px 18px;
+}
+.skd__railhead {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--subtle);
+    letter-spacing: .04em;
+    padding: 0 8px 10px;
+}
+.skd__raillist {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.skd__rail-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 12px;
+    padding: 7px 8px;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.skd__rail-item:hover { background: var(--surface-pill); color: var(--ink); }
+.skd__rail-item.is-active {
+    background: #fff;
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(17, 17, 19, .07);
+}
+/* The step number. It turns into a check mark once the step holds a
+   value, so the user can see how far along the form is. */
+.skd__rail-index {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    background: var(--surface-pill);
+    color: var(--subtle);
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1;
+}
+.skd__rail-item.is-active .skd__rail-index {
+    background: var(--ink);
+    color: #fff;
+}
+.skd__rail-item.is-done .skd__rail-index {
+    background: rgba(16, 185, 129, .12);
+    color: #059669;
+}
+.skd__rail-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.skd__rail-check {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    color: #059669;
+}
+
+/* The form body scrolls; the foot stays put. */
+.skd__body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 22px 22px;
+}
+.skd__panels { min-width: 0; }
+.skd__panel { min-width: 0; }
+.skd__paneltitle {
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+}
+.skd__panelhint {
+    margin: 0 0 12px;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--subtle);
+}
+/* A short note under a field, the same voice as the reference form. */
+.skd__tip {
+    margin-top: 10px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--muted);
+}
+/* The 「上传 SKILL.md 文件」 row under the content editor. */
+.skd__mdrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+}
+.skd__mdbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.skd__mdbtn:hover { background: var(--surface-pill); color: var(--ink); }
+.skd__mdhint { font-size: 11px; color: var(--subtle); }
+
+/* ── The import box (the 「导入已有 Skill」 mode) ─────────────────── */
+
+/* The import page is one long page — no left rail, one column. */
+.skd__main--flat { grid-template-columns: 1fr; }
+
+.skd__panels--flat { display: flex; flex-direction: column; gap: 22px; }
+
+.skd__section {
+    min-width: 0;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+}
+.skd__section:last-child { border-bottom: 0; padding-bottom: 0; }
+
+.skd__field { margin-top: 12px; }
+.skd__label {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+/* Two fields side by side. */
+.skd__grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 16px;
+}
+@media (max-width: 720px) {
+    .skd__grid2 { grid-template-columns: 1fr; }
+}
+
+/* The import box. */
+.skd__import {
+    padding: 14px;
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+    background: var(--surface-soft, #F7F7F9);
+}
+.skd__importrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.skd__importbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 7px 13px;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.skd__importbtn:hover { background: var(--surface-pill); color: var(--ink); }
+.skd__importhint {
+    margin-top: 9px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--muted);
+}
+
+/* The note in the foot of the import page. */
+.skd__hint { font-size: 11px; color: var(--faint); }
+
+/* A read-only excerpt of a section that was read out of the imported
+   SKILL.md. It is shown for reference — the text is edited in the
+   技能管理 window, not here. */
+.skd__readonly {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--island-bg, #F9F9FB);
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 180px;
+    overflow: auto;
+}
+
+.skd__input,
+.skd__textarea {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--island-bg, #F9F9FB);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.6;
+    outline: none;
+    padding: 8px 11px;
+    transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.skd__input:focus,
+.skd__textarea:focus {
+    background: #fff;
+    border-color: var(--subtle);
+    box-shadow: 0 0 0 3px rgba(17, 17, 19, .05);
+}
+.skd__textarea { resize: vertical; min-height: 76px; }
+.skd__textarea--code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    line-height: 1.65;
+    min-height: 220px;
+}
+
+/* The two-column row: the file list on the left, the editor on the
+   right — the shape the reference form uses for 「Skill 内容」. */
+.skd__split {
+    display: grid;
+    grid-template-columns: 168px 1fr;
+    gap: 12px;
+    align-items: start;
+}
+.skd__files {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--island-bg, #F9F9FB);
+    padding: 8px;
+    min-height: 220px;
+}
+.skd__fileshead {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--subtle);
+    margin-bottom: 6px;
+}
+.skd__file {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    padding: 5px 7px;
+    cursor: pointer;
+    transition: background .15s;
+}
+.skd__file:hover { background: var(--surface-pill); }
+.skd__file.is-active {
+    background: #fff;
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(17, 17, 19, .07);
+}
+.skd__editor { min-width: 0; }
+.skd__editorhead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+.skd__editortitle {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+}
+.skd__upload {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.skd__upload:hover { background: var(--surface-pill); color: var(--ink); }
+
+/* The template hints under the content editor — the reference form
+   shows a worked example for every section. */
+.skd__template {
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--island-bg, #F9F9FB);
+    padding: 9px 11px;
+    font-size: 10.5px;
+    line-height: 1.6;
+    color: var(--muted);
+}
+.skd__template b { color: var(--ink); font-weight: 600; }
+
+/* The type chips: 通用 / 图片 / 视频 / 音频 … */
+.skd__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.skd__chip {
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    background: #fff;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 12px;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.skd__chip:hover { color: var(--ink); border-color: var(--subtle); }
+.skd__chip.is-active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #fff;
+    font-weight: 600;
+}
+
+/* The cover picker. */
+.skd__cover {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.skd__coverpreview {
+    width: 64px;
+    height: 64px;
+    flex: 0 0 64px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--island-bg, #F9F9FB);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    color: var(--subtle);
+}
+.skd__coverpreview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.skd__covertext { min-width: 0; }
+.skd__covertitle { font-size: 12px; font-weight: 600; color: var(--ink); }
+.skd__coversub { font-size: 11px; color: var(--subtle); margin-top: 2px; line-height: 1.5; }
+
+.skd__foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-soft);
+    flex-shrink: 0;
+}
+.skd__spacer { flex: 1 1 auto; }
+/* Which step the form is on: 「第 1 / 8 步」. */
+.skd__stepcount {
+    font-size: 11.5px;
+    color: var(--subtle);
+    font-variant-numeric: tabular-nums;
+}
+.skd__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+}
+.skd__btn:hover { background: var(--surface-pill); }
+.skd__btn--primary {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #fff;
+}
+.skd__btn--primary:hover { background: #27272A; }
+.skd__btn:disabled { opacity: .5; cursor: not-allowed; }
+.skd__error {
+    margin-bottom: 12px;
+    border: 1px solid rgba(190, 23, 68, .3);
+    border-radius: 9px;
+    background: rgba(190, 23, 68, .06);
+    color: #BE1744;
+    font-size: 11.5px;
+    line-height: 1.5;
+    padding: 7px 10px;
+}
+
+@media (max-width: 720px) {
+    /* The rail is a fixed column — on a narrow screen it moves above
+       the form and turns into a horizontal strip of steps. */
+    .skd__main { grid-template-columns: 1fr; }
+    .skd__railwrap {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+        overflow-x: auto;
+    }
+    .skd__rail { padding: 10px; }
+    .skd__railhead { display: none; }
+    .skd__raillist { flex-direction: row; }
+    .skd__rail-label { white-space: nowrap; }
+}
+
+@media (max-width: 560px) {
+    .skd__split { grid-template-columns: 1fr; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   The 「导出技能」 dialog
+
+   一列一行的技能清单，每行左边一个勾选框，右边写着名字、目录名和
+   文件数。勾中的技能会各自存成一个 .zip。
+   ══════════════════════════════════════════════════════════════════════ */
+
+.ske__list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.ske__row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fff;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+}
+.ske__row:hover { border-color: var(--subtle); }
+.ske__row.is-on {
+    border-color: var(--ink);
+    background: var(--surface-soft);
+}
+
+/* The real checkbox is hidden — the round mark below is the one that
+   shows. Hiding it (rather than replacing the element) keeps the row
+   keyboard-accessible and the form semantics intact. */
+.ske__check {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+.ske__row:has(.ske__check:focus-visible) {
+    outline: 2px solid var(--subtle);
+    outline-offset: -2px;
+}
+
+.ske__mark {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: #fff;
+    color: #fff;
+    transition: background .15s, border-color .15s;
+}
+.ske__row.is-on .ske__mark {
+    background: var(--ink);
+    border-color: var(--ink);
+}
+
+.ske__info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.ske__name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ske__id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    color: var(--faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ske__meta {
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.ske__empty {
+    padding: 48px 12px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.ske__hint {
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   The 技能 panel — the reference-picture picker.
+
+   It replaces the composer's old footer buttons: 「创作与管理」opens this
+   one dialog, and the dialog itself carries the 「创建技能」and
+   「管理技能」actions.
+
+   The layout follows the reference: a row of category tabs on the top
+   left, a close button on the top right, a two-column grid of picture
+   cards in the middle and a 「没有更多了」 hint at the bottom.
+
+   ── 它是一个窗口，不是一块遮罩 ────────────────────────────────────
+ *
+   以前这个面板是一块铺满全屏的遮罩（``.skp-overlay``），把图库整个
+   盖住。现在它跟「技能管理」一样是一个 **WinBox 窗口**：可以拖动、
+   可以最小化、可以跟图库并排看，尺寸固定。
+   ══════════════════════════════════════════════════════════════════════ */
+
+.skp {
+    /* It fills the window body — the window provides the frame, the
+       rounded corners and the shadow. */
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    overflow: hidden;
+    color: var(--text);
+    font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                 'Microsoft YaHei', sans-serif;
+    /* The orange accent. ``--itu-orange`` is scoped to the composer, so
+       the panel brings its own copy. */
+    --skp-orange: #f59e0b;
+}
+
+/* ── The head: the category tabs and the close button ─────────────── */
+
+.skp__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 16px 20px 6px;
+    flex-shrink: 0;
+}
+.skp__tabs {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-width: 0;
+}
+.skp-tab {
+    position: relative;
+    border: 0;
+    background: transparent;
+    padding: 0 0 8px;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color .15s;
+}
+.skp-tab:hover { color: var(--ink); }
+.skp-tab.is-active {
+    color: var(--ink);
+    font-weight: 700;
+}
+/* The underline marks the active tab. */
+.skp-tab.is-active::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ink);
+}
+.skp-tab__count {
+    margin-left: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+}
+.skp-tab.is-active .skp-tab__count { color: var(--muted); }
+
+.skp__spacer { flex: 1 1 auto; }
+.skp__iconbtn {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--subtle);
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.skp__iconbtn:hover {
+    background: var(--surface-pill);
+    color: var(--ink);
+}
+
+/* ── The search row ───────────────────────────────────────────────── */
+
+.skp__searchrow {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 20px 12px;
+    flex-shrink: 0;
+}
+.skp__searchicon {
+    position: absolute;
+    left: 10px;
+    display: grid;
+    place-items: center;
+    color: var(--subtle);
+    pointer-events: none;
+}
+.skp__search {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px 0 30px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface-soft);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+    transition: background .15s, border-color .15s;
+}
+.skp__search::placeholder { color: var(--subtle); }
+.skp__search:focus {
+    background: var(--surface);
+    border-color: var(--subtle);
+}
+
+/* ── The card grid ────────────────────────────────────────────────── */
+
+.skp__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 20px;
+}
+.skp-grid {
+    display: grid;
+    /* The reference shows two columns; the first one is wider because
+       its cards carry more text. */
+    grid-template-columns: 1.25fr 1fr;
+    gap: 16px;
+}
+.skp-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    text-align: left;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    padding: 10px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.skp-card:hover {
+    border-color: var(--subtle);
+    box-shadow: 0 6px 18px rgba(17, 17, 19, .08);
+    transform: translateY(-1px);
+}
+.skp-card.is-on {
+    border-color: var(--skp-orange);
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, .18);
+}
+
+/* The picture. A skill without a cover gets the orange gradient the
+   reference uses, with the skill's first letter on it. */
+.skp-card__cover {
+    position: relative;
+    width: 76px;
+    height: 76px;
+    flex: 0 0 76px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: linear-gradient(135deg, #eb8d5b 0%, #f0a05f 55%, #e97f3f 100%);
+    display: grid;
+    place-items: center;
+}
+.skp-card__cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.skp-card__initial {
+    color: #fff;
+    font-size: 26px;
+    font-weight: 700;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+}
+/* The check that marks a picked skill. */
+.skp-card__tick {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, .92);
+    color: var(--skp-orange);
+}
+/* The star that marks a favourite. */
+.skp-card__star {
+    position: absolute;
+    right: 5px;
+    top: 5px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, .9);
+    color: var(--subtle);
+    cursor: pointer;
+    transition: color .15s, transform .15s;
+}
+.skp-card__star:hover { transform: scale(1.12); }
+.skp-card__star.is-on { color: #f59e0b; }
+.skp-card__star.is-on svg { fill: currentColor; }
+
+/* 「改成中文名」：给技能设一个中文显示名。 */
+.skp-card__rename {
+    position: absolute;
+    right: 29px;
+    top: 5px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, .9);
+    color: var(--subtle);
+    cursor: pointer;
+    transition: color .15s, transform .15s;
+}
+.skp-card__rename:hover { transform: scale(1.12); color: var(--ink); }
+
+/* 「改成中文名」就地编辑：标题变成一个输入框。
+ *
+ * 这套样式以前**根本不存在** —— 技能面板里的改名按钮点了以后，输入
+ * 框以浏览器默认的样子出现（无边框、白底、字号突变），跟整张卡片
+ * 格格不入，看着像是没做完。 */
+.skp-card--editing {
+    cursor: default;
+    border-color: var(--skp-orange);
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, .16);
+}
+.skp-card__input {
+    width: 100%;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--skp-orange);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 24px;
+    outline: none;
+}
+.skp-card__input::placeholder {
+    color: var(--faint);
+    font-weight: 400;
+}
+/* 保存 / 取消 那一行。 */
+.skp-card__editrow {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+.skp-card__editbtn {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    line-height: 1;
+    padding: 5px 9px;
+    cursor: pointer;
+    transition: color .15s, border-color .15s, background .15s;
+}
+.skp-card__editbtn:hover {
+    color: var(--ink);
+    border-color: var(--subtle);
+    background: var(--surface-soft);
+}
+.skp-card__editbtn--ok {
+    border-color: var(--skp-orange);
+    background: var(--skp-orange);
+    color: #fff;
+}
+.skp-card__editbtn--ok:hover {
+    color: #fff;
+    filter: brightness(1.05);
+}
+
+.skp-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding-top: 2px;
+}
+.skp-card__title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.4;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* The English folder name under the Chinese display name. */
+.skp-card__id {
+    font-size: 10.5px;
+    line-height: 1.3;
+    color: var(--faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.skp-card__desc {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--muted);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+
+/* The end-of-list hint the reference shows under the grid. */
+.skp-end {
+    padding: 18px 0 8px;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--faint);
+}
+
+.skp-empty {
+    grid-column: 1 / -1;
+    padding: 56px 12px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+/* ── The foot: the create action and the done button ───────────────── */
+
+.skp__foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 20px 16px;
+    flex-shrink: 0;
+}
+.skp__create {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 13px;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    background: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+}
+.skp__create:hover { background: var(--surface-pill); }
+.skp__done {
+    height: 30px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 9999px;
+    background: var(--ink);
+    color: #fff;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s;
+}
+.skp__done:hover { background: #27272A; }
+
+@media (max-width: 720px) {
+    .skp { max-width: 100%; }
+    /* One column on a narrow screen — the reference's two columns need
+       the width. */
+    .skp-grid { grid-template-columns: 1fr; }
+    .skp__tabs { gap: 14px; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   The 「创建技能」 dropdown (two entries)
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* The dropdown lives in <body> and is ``position: fixed`` — it has to
+ * escape the chat panel's ``overflow: hidden`` and sit on top of the
+ * skill picker's own popover. */
+.skce-menu {
+    position: fixed;
+    z-index: 3200;
+    width: max-content;
+    max-width: min(300px, calc(100vw - 24px));
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--surface);
+    box-shadow: 0 16px 40px -8px rgba(17, 17, 19, .22),
+                0 3px 10px rgba(17, 17, 19, .07);
+    color: var(--text);
+    font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                 'Microsoft YaHei', sans-serif;
+    animation: skce-rise .16s cubic-bezier(.2, .8, .3, 1);
+}
+.skce-menu.is-up { transform-origin: bottom right; }
+.skce-menu.is-down { transform-origin: top right; }
+
+/* The shared entrance animation. The 「创建 Skill」 dialog reuses these
+ * two keyframes, so they stay even though the chooser itself is a
+ * dropdown now. */
+@keyframes skce-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes skce-rise {
+    from { opacity: 0; transform: translateY(6px) scale(.98); }
+    to   { opacity: 1; transform: none; }
+}
+
+.skce-menu__items {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.skce-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    cursor: pointer;
+    transition: background .15s;
+}
+.skce-item:hover { background: var(--surface-soft); }
+.skce-item:focus-visible {
+    outline: 2px solid var(--subtle);
+    outline-offset: -2px;
+}
+.skce-item__icon {
+    display: grid; place-items: center;
+    width: 30px; height: 30px; flex: 0 0 30px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #eb8d5b 0%, #f0a05f 55%, #e97f3f 100%);
+    color: #fff;
+}
+.skce-item__body {
+    display: flex; flex-direction: column; gap: 3px; min-width: 0;
+}
+.skce-item__title { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.skce-item__desc {
+    font-size: 10.5px; line-height: 1.5; color: var(--muted);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+.skce-item__go {
+    margin-left: auto; color: var(--faint); font-size: 16px; align-self: center;
+}
+
+.skce-menu__tip {
+    margin-top: 4px;
+    padding: 7px 10px 4px;
+    border-top: 1px solid var(--border);
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: var(--faint);
+}

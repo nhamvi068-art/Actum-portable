@@ -1,0 +1,152 @@
+/* ══════════════════════════════════════════════════════════════════════
+   预览裁剪工具组 (crop-tool.css)
+
+   只放 Cropper.js 覆盖样式与裁剪 dock 的增量样式。dock 本体类
+   （.blur-dock / .lb-tool-rail 等）与模糊工具共用 gallery.css，
+   配色全部取自项目 CSS 变量，深浅色自动跟随。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── Cropper 容器：跟随预览舞台的图框尺寸，圆角沿用 18px ──────────
+   Cropper 初始化时会给 #lb-img 外包一层 .cropper-container 并把
+   图片当作画布层接管显示；容器必须撑满 .lb-stage 的图框区域，
+   而不能靠图片自身 max-width/max-height 决定大小（那会和 FLIP
+   动画量出的盒子打架）。 */
+.lb-stage .cropper-container {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: calc(100vh - 190px);
+    border-radius: 18px;
+    overflow: hidden;
+    background: transparent;
+}
+
+.cropper-wrap-box,
+.cropper-canvas {
+    border-radius: 18px;
+}
+
+/* 选区描边走主题强调色，和项目里其它选中态一致（默认 #39f 太跳）。 */
+.cropper-view-box {
+    outline-color: var(--accent, #39f);
+    outline-style: solid;
+}
+.cropper-line,
+.cropper-point {
+    background-color: var(--accent, #39f);
+}
+.cropper-point.point-se::before {
+    background-color: var(--accent, #39f);
+}
+
+/* 遮罩比默认浅一档：原图主体要看得清，只压暗选区外。 */
+.cropper-modal {
+    opacity: .45;
+}
+
+/* ── 图片上方的裁剪状态胶囊（与模糊状态胶囊同款） ─────────────── */
+
+.lb-crop-status {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 9999px;
+    font-size: 11px;
+    color: #fff;
+    background: rgba(17, 17, 19, 0.86);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: var(--shadow-float, 0 8px 24px rgba(0, 0, 0, .25));
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.lb-crop-status[hidden] {
+    display: none;
+}
+
+.lb-crop-status__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent, #34d399);
+    animation: lb-blur-pulse 2s ease-in-out infinite;
+}
+
+/* ── 裁剪 dock 增量：比例段控可横向滚、自定义宽高输入 ────────── */
+
+.crop-dock__ratios {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.crop-dock__ratios::-webkit-scrollbar {
+    display: none;
+}
+.crop-dock__ratios .blur-dock__seg-btn {
+    white-space: nowrap;
+}
+
+.crop-dock__custom {
+    flex: 0 0 auto;
+    gap: 6px;
+}
+
+.crop-dock__num {
+    width: 48px;
+    min-width: 0;
+    padding: 3px 6px;
+    font-size: 11px;
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    outline: none;
+    text-align: center;
+}
+.crop-dock__num:focus {
+    border-color: var(--accent);
+}
+.crop-dock__num::-webkit-outer-spin-button,
+.crop-dock__num::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.crop-dock__num {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+/* 选中的比例按钮与模糊段控同效，is-active 由 crop-tool.js 切换。
+   Use the same frosted selected film as the vertical tool capsule and
+   blur/erase mode chips so every dock shares one dark material. */
+.crop-dock__ratios .blur-dock__seg-btn.is-active {
+    background: rgba(245,243,240,.14);
+    color: var(--lb-text);
+    border-color: rgba(255,255,255,.2);
+    box-shadow: 0 8px 22px -10px rgba(0,0,0,.65);
+    backdrop-filter: blur(14px) saturate(1.1);
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+}
+
+/* 窄屏时横条允许换行，自定义区不被挤没。 */
+@media (max-width: 760px) {
+    .crop-dock .blur-dock__row--params {
+        flex-wrap: wrap;
+    }
+    .crop-dock__custom {
+        flex: 1 1 auto;
+    }
+    .crop-dock__num {
+        width: 40px;
+    }
+}

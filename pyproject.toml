@@ -1,0 +1,136 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "magpie-mcp"
+version = "0.1.0"
+description = "Open-source MCP image manager for AI agents and editor assistants"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+  { name = "HarrisonCUI" }
+]
+keywords = ["mcp", "image-manager", "ai-agents", "gallery"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Framework :: FastAPI",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Multimedia :: Graphics",
+  "Topic :: Utilities"
+]
+dependencies = [
+  "Pillow>=10.0",
+  "imagehash>=4.3",
+  "piexif>=1.1",
+  "mcp>=1.0",
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
+  "watchdog>=4.0",
+  "httpx>=0.27",
+  "python-multipart>=0.0.9"
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6"
+]
+desktop = [
+  "pywebview>=4.0",
+  "pyinstaller>=6.0"
+]
+
+[project.urls]
+Homepage = "https://github.com/HarrisonCUI/Magpie"
+Repository = "https://github.com/HarrisonCUI/Magpie"
+Issues = "https://github.com/HarrisonCUI/Magpie/issues"
+
+[project.scripts]
+magpie = "magpie.cli:main"
+imgmgr = "magpie.cli:main"
+magpie-gallery = "magpie.gallery:main"
+magpie-mcp = "magpie.mcp_server:cli"
+magpie-desktop = "magpie.desktop:main"
+
+[tool.setuptools]
+# The sub-packages are **not** optional — ``magpie.chat``, ``magpie.prompts``
+# and ``magpie.skills`` are imported by ``magpie.gallery`` at startup, so a
+# wheel that leaves them out does not start at all.
+#
+# (They used to be missing: ``packages = ["magpie"]`` names only the top
+# package, and a wheel without the sub-packages is silently broken — the
+# import error only shows up on the user's machine, after ``pip install``.)
+packages = [
+  "magpie",
+  "magpie.chat",
+  "magpie.prompts",
+  "magpie.skills",
+  "magpie.styles",
+]
+py-modules = []
+
+[tool.setuptools.package-data]
+# The templates, the stylesheets, the scripts and the images.
+magpie = [
+  "templates/*.html",
+  "static/*.css",
+  "static/*.js",
+  "static/*.svg",
+  "static/*.png",
+  # The batch canvas' segments — ``magpie/static/batch-canvas/*.js``.
+  #
+  # The canvas implementation is split into nine segments that share one
+  # scope; ``gallery.html`` loads each one as its own ``<script>``. A
+  # segment missing from the wheel means the canvas never boots — and
+  # the page shows an empty box instead of an error.
+  "static/batch-canvas/*.js",
+  # The built-in skills — ``magpie/skills/builtin/<name>/SKILL.md``.
+  #
+  # The batch canvas looks these up **by name**
+  # (``skills/store.py:BUILTIN_SKILLS_ROOT``); a name that is not in the
+  # wheel means the 「✨ 批量生词」 capsules silently degrade into an
+  # ordinary chat message.
+  "skills/builtin/*/*",
+  # The skill templates — ``magpie/skills/templates/<name>/…``.
+  "skills/templates/*/*",
+]
+
+[tool.pytest.ini_options]
+# 只有 ``tests/`` 才是真正的测试套件。
+#
+# ``scripts/`` 里放着一堆一次性的诊断脚本，其中有几个的名字正好叫
+# ``test_*.py``（比如 ``scripts/test_repair.py``）—— pytest 会把它们
+# 也当成测试收集，于是 CI 一跑就是 collection error。
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+# E4/E7/E9/F 只抓真正的错误（未定义名、未用导入、语法层面的坑）。
+#
+# W 与 E501 先不开：仓库里有大量长行与行尾空白的历史代码，一次性
+# 修完会把 diff 变成噪声，掩盖真正要做的改动。新的代码用
+# ``ruff check`` 单独把关即可。
+select = ["E4", "E7", "E9", "F"]
+ignore = [
+  # ``scripts/`` 下的诊断脚本按设计就是「先执行再导入」。
+  "E402",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 一次性诊断脚本不属于产品代码，不受 lint 约束。
+"scripts/*" = ["F401", "F811", "F821", "F841", "E701", "E702", "E401", "F541"]
+"tools/*" = ["F401"]
+# 测试里常有「导入即注册副作用」的写法。
+"tests/*" = ["F401", "F811", "F821", "F841", "E731"]
+

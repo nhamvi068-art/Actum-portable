@@ -1,0 +1,93 @@
+/* 从图库选图弹层（gallery-picker.js）—— 风格 / 提示词编辑器共用 */
+.mgb-picker-backdrop {
+    position: fixed; inset: 0; z-index: 1200;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(15, 23, 42, .45);
+    backdrop-filter: blur(2px);
+}
+.mgb-picker {
+    display: flex; flex-direction: column;
+    width: min(720px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    border-radius: 16px; overflow: hidden;
+    background: #fff; color: #1e293b;
+    box-shadow: 0 24px 64px rgba(15, 23, 42, .28);
+    font-size: 13px;
+}
+.mgb-picker__head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 14px 16px 10px; flex: 0 0 auto;
+}
+.mgb-picker__title { font-size: 15px; font-weight: 700; }
+.mgb-picker__count { color: #94a3b8; font-size: 12px; }
+.mgb-picker__close {
+    margin-left: auto; width: 28px; height: 28px;
+    border: 0; border-radius: 8px; background: transparent;
+    color: #94a3b8; font-size: 18px; line-height: 1; cursor: pointer;
+}
+.mgb-picker__close:hover { background: #f1f5f9; color: #1e293b; }
+.mgb-picker__searchrow {
+    display: flex; align-items: center; gap: 6px;
+    margin: 0 16px 10px; padding: 0 10px; height: 34px;
+    border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc;
+    flex: 0 0 auto;
+}
+.mgb-picker__searchrow:focus-within { border-color: #f59e0b; background: #fff; }
+.mgb-picker__searchicon { width: 14px; height: 14px; color: #94a3b8; flex: 0 0 auto; }
+.mgb-picker__search {
+    flex: 1 1 auto; min-width: 0; border: 0; background: transparent;
+    outline: none; color: inherit; font-family: inherit; font-size: 13px;
+}
+.mgb-picker__grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px; padding: 2px 16px 14px; overflow-y: auto; flex: 1 1 auto;
+}
+.mgb-picker__hint {
+    grid-column: 1 / -1; padding: 28px 0; text-align: center;
+    color: #94a3b8; font-size: 13px;
+}
+.mgb-picker__cell {
+    position: relative; display: flex; flex-direction: column; gap: 4px;
+    padding: 4px; border: 2px solid transparent; border-radius: 10px;
+    background: #f8fafc; cursor: pointer; text-align: left; font-family: inherit;
+}
+.mgb-picker__cell:hover { border-color: rgba(245, 158, 11, .55); background: #fffdf7; }
+.mgb-picker__cell.is-on { border-color: #f59e0b; background: #fffbeb; }
+.mgb-picker__cell img {
+    display: block; width: 100%; object-fit: cover; border-radius: 7px; background: #eef2f7;
+}
+.mgb-picker__cellname {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 11px; color: #64748b; padding: 0 2px 2px;
+}
+.mgb-picker__tick {
+    position: absolute; top: 8px; right: 8px;
+    display: flex; align-items: center; justify-content: center;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #f59e0b; color: #fff; font-size: 11px; font-weight: 700;
+}
+.mgb-picker__foot {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px; border-top: 1px solid #eef2f7; flex: 0 0 auto;
+}
+.mgb-picker__picked { font-size: 12px; color: #64748b; }
+.mgb-picker__hintline { font-size: 12px; color: #94a3b8; }
+.mgb-picker__confirm {
+    margin-left: auto; padding: 7px 18px;
+    border: 0; border-radius: 9px; background: #f59e0b; color: #fff;
+    font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
+}
+.mgb-picker__confirm:hover:not(:disabled) { background: #d97706; }
+.mgb-picker__confirm:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 上传槽位下方的「从图库选取」按钮（风格 / 提示词编辑器共用） */
+.sd-upload-from-gallery {
+    display: inline-flex; align-items: center; gap: 5px;
+    margin-top: 8px; padding: 5px 12px;
+    border: 1px solid #e2e8f0; border-radius: 8px; background: #fff;
+    color: #475569; font-size: 12px; font-weight: 600;
+    cursor: pointer; font-family: inherit;
+    transition: border-color .18s ease, color .18s ease, background .18s ease;
+}
+.sd-upload-from-gallery:hover { border-color: rgba(245, 158, 11, .6); color: #b45309; background: #fffdf7; }
+.sd-upload-from-gallery svg { width: 13px; height: 13px; }

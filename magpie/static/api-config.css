@@ -1,0 +1,3573 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Magpie — AI API Configuration
+   1:1 port of OpenTu 1.1.29:
+     • winbox-custom.scss + WinBoxWindow  → .winbox-settings-window chrome
+     • settings-dialog.scss                → --sd-* tokens + layout
+     • pricing-field-group.tsx             → sd-pricing-* family
+     • model-discovery-dialog.scss         → mdd-* family (own prefix)
+
+   OpenTu ships SCSS + antd/TDesign/Radix + Tailwind. Magpie has no
+   build chain, so every token value is hand-mapped onto native CSS while
+   keeping the OpenTu amber accent (#f59e0b) so the panel reads as the
+   same product.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════
+   TOKENS — settings-dialog.scss:42-50
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-root {
+    --sd-accent:        #f59e0b;
+    --sd-accent-soft:   rgba(245, 158, 11, 0.1);
+    --sd-accent-line:   rgba(245, 158, 11, 0.32);
+    --sd-text:          #0f172a;
+    --sd-muted:         #64748b;
+    --sd-border:        rgba(15, 23, 42, 0.08);
+    --sd-border-strong: rgba(15, 23, 42, 0.14);
+    --sd-surface:       #ffffff;
+    --sd-surface-soft:  #f7f8fa;
+
+    /* Magpie host tokens — the dialog inherits the shell palette. */
+    --ink:      #111113;
+    --muted:    #71717A;
+    --subtle:   #A1A1AA;
+    --border:   #E6E6E9;
+    --surface:  #FFFFFF;
+    --danger:   #BE1744;
+
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+                 Roboto, Helvetica, Arial, sans-serif;
+    color: var(--sd-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   WINDOW CHROME — settings-dialog.scss:1-21
+   Magpie mirrors the OpenTu WinBox wrapper: 16px radius, opaque body,
+   zero padding around the portalled content.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.winbox.winbox-settings-window {
+    border-radius: 16px !important;
+    overflow: hidden;
+    background: #ffffff;
+    /* WinBox assigns z-index inline (11 on first focus). The settings window
+       must sit above the workspace sidebar (120) and the sticky header (100),
+       but below the discovery modal (5120) and the toast (6000). */
+    z-index: 1000 !important;
+    box-shadow:
+        0 32px 64px -12px rgba(15, 23, 42, 0.22),
+        0 16px 32px -8px rgba(15, 23, 42, 0.10),
+        0 0 0 1px rgba(15, 23, 42, 0.06);
+    transition: width .3s, height .3s, left .3s, top .3s,
+                box-shadow .2s ease;
+}
+
+.winbox.winbox-settings-window .wb-header {
+    display: flex;
+    /* WinBox emits the controls BEFORE the drag area in the DOM
+       (`.wb-control` then `.wb-drag`). OpenTu flips the main axis with
+       `flex-direction: row-reverse` — "反转顺序:标题在左,按钮在右"
+       (winbox-custom.scss:25) — so the title lands left and the buttons
+       right without touching the DOM. Without it the controls render on the
+       left of the title bar. */
+    flex-direction: row-reverse;
+    align-items: center;
+    height: 48px;
+    padding: 0 12px;
+    background: #ffffff;
+    border-bottom-color: rgba(15, 23, 42, 0.08) !important;
+    border-radius: 16px 16px 0 0;
+    position: relative;
+}
+
+.winbox.winbox-settings-window .wb-drag {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding-left: 8px;
+    cursor: move;
+    /* `flex: 1` (winbox-custom.scss:59) lets the title region absorb all the
+       free space. With the default `0 1 auto` it only spans the title text, so
+       the row has no slack for the buttons to move to. */
+    flex: 1;
+    min-width: 0;
+    order: 2;
+}
+
+.winbox.winbox-settings-window .wb-title {
+    padding-left: 0;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 48px;
+    color: #0f172a;
+}
+
+/* WinBox ships white-filled glyphs (fill="#fff") meant for a coloured
+   title bar. Magpie paints the header white, so without the invert the icons
+   would be white-on-white and invisible. This is OpenTu's fix verbatim
+   (winbox-custom.scss:361-377): grey chip + dark glyph, red close on hover. */
+/* `order` values pair with the `row-reverse` header: the controls keep
+   OpenTu's `order: 1` (winbox-custom.scss:153) and the drag region takes its
+   `order: 2` (scss:63), which keeps the title first in visual order. */
+.winbox.winbox-settings-window .wb-control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    order: 1;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 1;
+    margin-left: 8px;
+}
+
+/* OpenTu winbox-custom.scss:161-188 — 32×32 chips with a 10px radius. The
+   hover state scales the chip up (scale(1.05)) rather than only shifting the
+   fill, which Magpie's previous 26px override dropped. */
+.winbox.winbox-settings-window .wb-control > * {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background-size: 14px;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-color: rgba(0, 0, 0, 0.05);
+    border: 1px solid rgba(0, 0, 0, 0.05);
+    filter: invert(1) brightness(0.4);
+    opacity: 0.85;
+    margin: 0;
+    transition: all .2s cubic-bezier(.4, 0, .2, 1);
+}
+
+.winbox.winbox-settings-window .wb-control > *:hover {
+    background-color: rgba(0, 0, 0, 0.1);
+    border-color: rgba(0, 0, 0, 0.1);
+    filter: invert(1) brightness(0.2);
+    opacity: 1;
+    transform: scale(1.05);
+}
+
+.winbox.winbox-settings-window .wb-control > *:active {
+    transform: scale(0.95);
+}
+
+/* The split control is added via WinBox addControl() and carries a 16px
+   glyph, so it needs the larger background-size OpenTu uses
+   (winbox-custom.scss:190-194). */
+.winbox.winbox-settings-window .wb-split {
+    background-size: 16px;
+}
+
+.winbox.winbox-settings-window .wb-close:hover {
+    background-color: rgba(255, 59, 48, 0.15) !important;
+    border-color: rgba(255, 59, 48, 0.15) !important;
+    filter: none !important;
+    background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNGRjNCNzAiIHN0cm9rZT0id2lkdGg9IjIiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PGxpbmUgeDE9IjYiIHkxPSI2IiB4Mj0iNiIgeTI9IjE4Ij48L2xpbmU+PGxpbmUgeDE9IjYiIHkxPSI2IiB4Mj0iMTgiIHkyPSIxOCI+PC9saW5lPjwvc3ZnPg==") !important;
+    background-size: 14px !important;
+    /* opentu's close chip does not scale up on hover (winbox-custom.scss:378-385). */
+    transform: scale(0.95);
+}
+
+.winbox.winbox-settings-window .wb-body {
+    top: 48px;
+    overflow: hidden;
+    background: #ffffff;
+    border-radius: 0 0 16px 16px;
+}
+
+.winbox.winbox-settings-window .winbox-content-wrapper {
+    height: 100%;
+    padding: 0 !important;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.winbox.winbox-settings-window .wb-n,
+.winbox.winbox-settings-window .wb-s,
+.winbox.winbox-settings-window .wb-e,
+.winbox.winbox-settings-window .wb-w,
+.winbox.winbox-settings-window .wb-nw,
+.winbox.winbox-settings-window .wb-ne,
+.winbox.winbox-settings-window .wb-sw,
+.winbox.winbox-settings-window .wb-se {
+    background: transparent;
+}
+
+/* The dialog fills its window exactly — no card chrome of its own. */
+.sd-window-template[hidden] { display: none; }
+
+/* The template shell is the only child of `.winbox-content-wrapper`
+   (overflow: hidden). It must therefore be exactly as tall as the wrapper —
+   otherwise `.sd-dialog { height: 100% }` resolves against an auto height
+   that the content itself dictates, the panel grows to its full content
+   height, and the whole dialog is clipped by the wrapper instead of
+   scrolling inside it. OpenTu has no such shell: `.settings-dialog` is the
+   direct child of the wrapper (settings-dialog.tsx:3163-3173). */
+.sd-window-template {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.sd-dialog {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding: 18px;
+    box-sizing: border-box;
+    background: #ffffff;
+    overflow: hidden;
+}
+
+/* ── Three column layout: nav rail | workspace ────────────────────── */
+.sd-layout {
+    display: grid;
+    grid-template-columns: 144px minmax(0, 1fr);
+    gap: 14px;
+    min-height: 0;
+    flex: 1;
+}
+/* The prompt editor has no nav rail, so the detail panel takes the
+   whole width. */
+.sd-layout--single { grid-template-columns: minmax(0, 1fr); }
+
+/* ── Nav rail — settings-dialog__nav / __nav-shell / __nav-list ───── */
+.sd-nav {
+    min-height: 0;
+}
+
+.sd-nav-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    height: 100%;
+    padding: 4px 0 0 2px;
+}
+
+.sd-nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.sd-nav-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 42px;
+    padding: 0 10px;
+    text-align: left;
+    border: none;
+    border-radius: 14px;
+    background: transparent;
+    color: var(--sd-text);
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.sd-nav-item:hover { background: #f7f8fa; }
+.sd-nav-item--active { background: #f4f6f9; }
+
+.sd-nav-item--active::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    border-radius: 999px;
+    background: var(--sd-accent);
+}
+
+.sd-nav-item-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--sd-text);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   MAIN SHELL — settings-dialog__main
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-main {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px;
+    border: 1px solid rgba(15, 23, 42, 0.05);
+    background: #ffffff;
+    overflow: hidden;
+}
+
+.sd-workspace {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: 264px minmax(0, 1fr);
+    gap: 0;
+    height: 100%;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+}
+
+.sd-workspace--single { grid-template-columns: minmax(0, 1fr); }
+
+/* OpenTu settings-dialog__content-panel: the scrolling detail area. */
+.sd-content-panel {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 14px;
+    padding: 14px 16px 16px;
+}
+
+.sd-content-panel::-webkit-scrollbar { width: 6px; }
+.sd-content-panel::-webkit-scrollbar-track { background: transparent; }
+.sd-content-panel::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.28);
+}
+
+/* OpenTu settings-dialog__content-panel--providers: flush sections
+   separated by hairlines instead of a padded card. */
+.sd-content-panel--providers {
+    gap: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+}
+
+.sd-content-panel--providers .sd-section { padding: 16px 18px; }
+.sd-content-panel--providers .sd-section--compact {
+    padding-top: 14px;
+    padding-bottom: 14px;
+}
+
+.sd-content-panel--providers .sd-section + .sd-section {
+    margin-top: 0;
+    border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+@keyframes sd-mobile-stage-enter {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* OpenTu settings-dialog.scss:614-618 pairs `--compact` and `--detail` with
+   the same stage-enter animation — the catalogue stage and the detail stage
+   fade in as separate stages of the single-panel flow. */
+.sd-content-panel--compact,
+.sd-content-panel--detail {
+    animation: sd-mobile-stage-enter 0.24s ease;
+}
+
+/* OpenTu settings-dialog__mobile-stage (settings-dialog.scss:620-624). */
+.sd-mobile-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* OpenTu settings-dialog__compact-stage-header (settings-dialog.scss:626-630). */
+.sd-compact-stage-header {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+/* OpenTu settings-dialog__compact-back (settings-dialog.scss:632-653) — a
+   rounded 「返回」 pill above the detail stage. */
+.sd-compact-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 999px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+
+.sd-compact-back:hover {
+    border-color: rgba(245, 158, 11, 0.22);
+    color: #b45309;
+    background: #fffaf0;
+}
+
+/* OpenTu settings-dialog__compact-stage-copy / -eyebrow / -text
+   (settings-dialog.scss:655-671). */
+.sd-compact-stage-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sd-compact-stage-eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #b45309;
+}
+
+.sd-compact-stage-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--sd-muted);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   SIDEBAR — settings-dialog__sidebar + provider catalogue
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-sidebar {
+    min-width: 0;
+    padding: 12px 12px 12px 14px;
+    border-right: 1px solid rgba(15, 23, 42, 0.05);
+    overflow: hidden;
+}
+
+.sd-sidebar[hidden] { display: none; }
+
+.sd-sidebar-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: 100%;
+    min-height: 0;
+}
+
+.sd-sidebar-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 4px 0;
+}
+
+.sd-sidebar-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.sd-sidebar-summary-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--sd-text);
+}
+
+.sd-sidebar-summary-text {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--sd-muted);
+}
+
+/* OpenTu settings-dialog.scss:434-451 — the 新增供应商 / 新增预设 pill. */
+.sd-sidebar-summary-action {
+    min-height: 30px;
+    padding: 0 12px;
+    border: 1px solid rgba(245, 158, 11, 0.18);
+    border-radius: 999px;
+    background: #fffaf0;
+    color: #b45309;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+
+.sd-sidebar-summary-action:hover {
+    border-color: rgba(245, 158, 11, 0.3);
+    background: #fff5de;
+}
+
+.sd-sidebar-list {
+    min-height: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow: auto;
+    padding-right: 4px;
+}
+
+.sd-sidebar-list::-webkit-scrollbar { width: 5px; }
+.sd-sidebar-list::-webkit-scrollbar-track { background: transparent; }
+.sd-sidebar-list::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.35);
+}
+
+/* OpenTu settings-dialog.scss:521-566 — preset rows. */
+.sd-sidebar-item,
+.sd-sidebar-add { width: 100%; border-radius: 16px; }
+
+.sd-sidebar-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    text-align: left;
+    position: relative;
+    border: 1px solid transparent;
+    background: transparent;
+    font-family: inherit;
+    color: inherit;
+    cursor: pointer;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.sd-sidebar-item:hover { border-color: transparent; background: #f7f8fa; }
+.sd-sidebar-item--active { border-color: transparent; background: #f4f6f9; }
+
+.sd-sidebar-item--active::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    border-radius: 999px;
+    background: var(--sd-accent);
+}
+
+.sd-sidebar-item-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.sd-sidebar-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--sd-text);
+}
+
+.sd-sidebar-item-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sd-sidebar-item-arrow { flex-shrink: 0; color: #94a3b8; }
+
+.sd-sidebar-item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--sd-muted);
+}
+
+/* OpenTu settings-dialog.scss:774-812 — badge pills. */
+.sd-sidebar-badge {
+    display: inline-flex;
+    align-items: center;
+    min-height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.sd-sidebar-badge--accent  { background: var(--sd-accent-soft); color: #b45309; }
+.sd-sidebar-badge--warning { background: rgba(251, 191, 36, 0.16); color: #b45309; }
+.sd-sidebar-badge--muted   { background: #f1f5f9; color: #475569; }
+.sd-sidebar-badge--ok      { background: rgba(22, 163, 74, 0.10); color: #15803d; }
+.sd-sidebar-badge--danger  { background: rgba(190, 23, 68, 0.10); color: #be1744; }
+
+.sd-sidebar-add {
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 8px;
+    border: none;
+    background: transparent;
+    color: #475569;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.sd-sidebar-add:hover { background: #f7f8fa; color: #b45309; }
+
+.sd-sidebar-add-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.14);
+    font-size: 16px;
+    line-height: 1;
+    color: #b45309;
+}
+
+.sd-provider-groups {
+    min-height: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    overflow: auto;
+    padding-right: 4px;
+}
+
+.sd-provider-groups::-webkit-scrollbar { width: 5px; }
+.sd-provider-groups::-webkit-scrollbar-track { background: transparent; }
+.sd-provider-groups::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.35);
+}
+
+.sd-provider-group { display: flex; flex-direction: column; gap: 4px; }
+
+.sd-provider-group--account {
+    padding-top: 18px;
+    border-top: 1px solid rgba(15, 23, 42, 0.1);
+}
+
+.sd-provider-group-heading {
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 6px;
+    color: var(--sd-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.sd-provider-group-list { display: flex; flex-direction: column; gap: 4px; }
+
+.sd-provider-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 56px;
+    padding: 4px 8px 4px 6px;
+    text-align: left;
+    position: relative;
+    border-radius: 14px;
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    transition: background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+}
+
+.sd-provider-row:hover { border-color: transparent; background: #f7f8fa; }
+.sd-provider-row--active { border-color: transparent; background: #f4f6f9; }
+
+.sd-provider-row--active::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    border-radius: 999px;
+    background: var(--sd-accent);
+}
+
+.sd-provider-row--disabled .sd-provider-name { color: #94a3b8; }
+
+.sd-provider-select {
+    min-width: 0;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+}
+
+.sd-provider-select-main {
+    min-width: 0;
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sd-provider-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    flex: 1;
+}
+
+.sd-provider-name-row {
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sd-provider-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--sd-text);
+}
+
+.sd-provider-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--sd-muted);
+}
+
+.sd-provider-avatar {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 700;
+    color: #0f172a;
+    background: #f4f6f8;
+}
+
+.sd-provider-avatar--large { width: 44px; height: 44px; border-radius: 14px; font-size: 18px; }
+
+/* The 5 tones OpenTu's ProviderAvatar cycles through
+   (settings-dialog.scss:437-462). Emitted via `avatarTone(provider)`
+   (api-config.js:1157), so these never appear literally in the JS. */
+.sd-provider-avatar--amber  { background: #fff3dd; color: #b45309; }
+.sd-provider-avatar--sky    { background: #e6f2ff; color: #2563eb; }
+.sd-provider-avatar--mint   { background: #e7f8f1; color: #0f766e; }
+.sd-provider-avatar--rose   { background: #ffe8ed; color: #be185d; }
+.sd-provider-avatar--violet { background: #f1ebff; color: #7c3aed; }
+
+.sd-provider-tag {
+    display: inline-flex;
+    align-items: center;
+    min-height: auto;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #b45309;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.sd-provider-switch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.sd-provider-switch-copy {
+    display: none;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--sd-muted);
+}
+
+.sd-provider-arrow { flex-shrink: 0; color: #94a3b8; }
+
+.sd-provider-avatar-text { display: block; }
+
+/* ── Provider toggle — TDesign Switch size="small" ───────────────── */
+/* TDesign `Switch size="small"` is a 28×16 track with a 12×12 handle,
+   so the handle travels 14px (28 - 12 - 2*2). */
+.sd-provider-toggle {
+    position: relative;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: #dcdcdc;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+/* The legacy default profile's switch is disabled (settings-dialog.tsx:1913-1915). */
+.sd-provider-toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.sd-provider-toggle::after {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sd-provider-toggle--on { background: var(--sd-accent); }
+.sd-provider-toggle--on::after { transform: translateX(12px); }
+.sd-provider-toggle:disabled { opacity: 0.5; cursor: default; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   SECTIONS & FORM
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-section { display: flex; flex-direction: column; gap: 12px; padding: 0; }
+.sd-section + .sd-section { margin-top: 22px; }
+
+.sd-content-panel--providers .sd-section + .sd-section { margin-top: 0; }
+
+.sd-section-header,
+.sd-panel-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.sd-section-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--sd-text);
+}
+
+.sd-section-sub { margin-top: 3px; font-size: 12px; color: var(--sd-muted); }
+
+.sd-inline-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--sd-muted);
+}
+
+.sd-inline-meta > span {
+    display: inline-flex;
+    align-items: center;
+    position: relative;
+    min-height: auto;
+    padding: 0;
+    border-radius: 0;
+    border: none;
+    background: transparent;
+}
+
+.sd-inline-meta > span:not(:last-child)::after {
+    content: '';
+    width: 4px;
+    height: 4px;
+    margin-left: 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.6);
+}
+
+.sd-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.sd-field { display: flex; gap: 10px; min-width: 0; }
+.sd-field--column { flex-direction: column; }
+.sd-field--full { grid-column: 1 / -1; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   基础配置 — STACKED-LABEL GRID
+   The base section follows the reference screenshot: labels sit ABOVE
+   their controls (never as a left-hand rail), hint copy underneath.
+
+   The grid stays TWO columns so 名称 / 接口类型 share the first row
+   (they are the only fields rendered without `sd-field--full`); every
+   other field carries `sd-field--full` and spans both columns.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-grid--stacked {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+    row-gap: 16px;
+}
+
+/* Column direction + a tighter label gap is what makes the label read as a
+   caption above the control instead of a left-hand rail. */
+.sd-grid--stacked .sd-field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+}
+
+/* The section header and the async row keep their own shapes — the async row
+   is intentionally inline (switch + copy on one line). */
+.sd-grid--stacked .sd-async-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.sd-grid--stacked .sd-async-label { margin: 0; }
+
+/* Labels are captions here: slightly muted and always left-aligned. */
+.sd-grid--stacked .sd-label {
+    text-align: left;
+    color: #475569;
+    font-weight: 600;
+}
+
+/* Hints sit flush under their control and read as secondary copy. */
+.sd-grid--stacked .sd-field-hint {
+    margin-top: 1px;
+    line-height: 1.55;
+}
+
+/* The async switch row is a plain preference row — no card background, no
+   border, so it reads as part of the stacked form. */
+.sd-section--base .sd-async-row {
+    margin-top: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+}
+
+/* The endpoint panel lives INSIDE the API 地址 field (OpenTu
+   settings-dialog.tsx:3484-3500 nests it right under the input), so it only
+   needs the gap between the input and the panel itself — the grid's own
+   row-gap handles the spacing around the field.
+
+   The 10px matches OpenTu's `.settings-dialog__endpoint-panel`
+   (settings-dialog.scss:142-152), which Magpie's panel rule mirrors
+   field-for-field. */
+.sd-section--base .sd-endpoint-panel {
+    margin-top: 10px;
+}
+
+/* 「获取模型」 shares the 42px control height of the row it sits on. The size
+   now lives on `.sd-button--fetch` itself so 获取价格 matches it. */
+.sd-section--base .sd-api-key-row .sd-secret-input-wrap {
+    flex: 1 1 auto;
+}
+
+.sd-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #334155;
+    letter-spacing: 0.01em;
+}
+
+.sd-label--stacked { width: auto; text-align: left; }
+
+.sd-label-with-tooltip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.sd-label-with-tooltip--left { justify-content: flex-start; }
+
+.sd-tooltip-icon { color: #94a3b8; cursor: pointer; }
+
+.sd-field-hint { font-size: 12px; color: var(--sd-muted); line-height: 1.5; }
+
+/* The measured proxy status. It answers "which route is actually in
+   use", so it reads as a RESULT rather than as another hint — a bit more
+   contrast than the grey hint line above it. */
+.sd-proxy-status {
+    display: block;
+    margin-top: 4px;
+    color: #334155;
+}
+
+.sd-proxy-status a {
+    color: var(--sd-accent, #2563eb);
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+/* The proxy mode row – the ONE dropdown and the 「重新探测全部」 button,
+   sitting together inside the 代理模式 field. */
+.sd-proxy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.sd-proxy-row .sd-select {
+  width: auto;
+  min-width: 200px;
+}
+
+.sd-proxy-row__note {
+  color: var(--sd-text-muted, #64748b);
+}
+
+.sd-proxy-row__reprobe {
+  color: var(--sd-accent, #2563eb);
+  cursor: pointer;
+  text-decoration: underline;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The button while the probes are running – it must LOOK busy, otherwise
+   the wait (up to one probe timeout) reads as a dead click. */
+.sd-proxy-row__reprobe--busy {
+  color: var(--sd-text-muted, #64748b);
+  cursor: progress;
+  pointer-events: none;
+}
+
+/* The result of 「重新探测全部」 – one row per channel.
+   Without it the click re-measured every channel but only the one open
+   panel showed a result, so the button looked like a no-op. */
+.sd-proxy-summary {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--sd-border);
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.sd-proxy-summary__head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sd-text);
+  margin-bottom: 8px;
+}
+
+.sd-proxy-summary__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.sd-proxy-summary__table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--sd-text-muted, #64748b);
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid var(--sd-border);
+  white-space: nowrap;
+}
+
+.sd-proxy-summary__table td {
+  padding: 5px 8px 5px 0;
+  border-bottom: 1px solid var(--sd-border);
+  vertical-align: top;
+}
+
+.sd-proxy-summary__table tr:last-child td {
+  border-bottom: none;
+}
+
+.sd-proxy-summary__name {
+  font-weight: 500;
+  color: var(--sd-text);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-proxy-summary__origin {
+  color: var(--sd-text-muted, #64748b);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The marker on a channel whose host is shared with other channels – the
+   probe measured the HOST, so those channels share one measurement. */
+.sd-proxy-summary__shared {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--sd-text-muted, #64748b);
+  border: 1px solid var(--sd-border);
+  vertical-align: middle;
+}
+
+/* The channel's own address in the status line under the dropdown. */
+.sd-proxy-status__addr {
+  color: var(--sd-text-muted, #64748b);
+}
+
+.sd-proxy-summary__reason {
+  color: var(--sd-text);
+}
+
+.sd-proxy-summary__badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.sd-proxy-summary__badge--ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.sd-proxy-summary__badge--warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.sd-input,
+.sd-select {
+    width: 100%;
+    min-width: 0;
+    padding: 0 13px;
+    border: 1px solid var(--sd-border);
+    border-radius: 12px;
+    box-sizing: border-box;
+    font-size: 14px;
+    font-family: inherit;
+    color: var(--sd-text);
+    background: #fff;
+    box-shadow: none;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.sd-input::placeholder { color: #94a3b8; }
+
+.sd-input:focus,
+.sd-select:focus {
+    background: #fff;
+    border-color: rgba(245, 158, 11, 0.28);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.08);
+}
+
+.sd-input,
+.sd-select { height: 42px; }
+
+.sd-select {
+    appearance: none;
+    padding-right: 30px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 14px;
+}
+
+.sd-secret-input-wrap { position: relative; flex: 1; min-width: 0; width: 100%; }
+.sd-secret-input-wrap .sd-input { padding-right: 42px; }
+/* OpenTu tags the revealable key input with its own class (tsx:3715). */
+.sd-secret-input { letter-spacing: 0.02em; }
+
+/* API Key reads as a formatted credential rather than a plain text box:
+   a monospace face with wider tracking, so the characters are
+   distinguishable, plus an amber-tinted border to set it apart from the
+   plain URL inputs above it. The secret itself is untouched — still a
+   `password` input, still saved verbatim. */
+.sd-secret-input-wrap--formatted .sd-secret-input {
+    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
+        'Liberation Mono', monospace;
+    letter-spacing: 0.06em;
+    background: #fcfcfd;
+    border-style: solid;
+    border-color: rgba(245, 158, 11, 0.22);
+}
+
+.sd-secret-input-wrap--formatted .sd-secret-input:focus {
+    border-color: rgba(245, 158, 11, 0.42);
+    background: #fff;
+}
+
+/* OpenTu settings-dialog.tsx:3703-3769 — API Key input + 获取模型 on one row. */
+.sd-api-key-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+/* Both inline fetch actions (「获取模型」 on the API Key row, 「获取价格」 on
+   the pricing row) sit on a 42px control, so they match it. The old 32px pill
+   left 获取价格 visibly smaller than 获取模型 on identical rows. */
+.sd-button--fetch {
+    height: 42px;
+    min-height: 42px;
+    padding: 0 20px;
+    border-radius: 12px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+
+.sd-api-key-help {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--sd-surface-soft);
+    border: 1px solid var(--sd-border);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--sd-muted);
+}
+
+.sd-api-key-help a {
+    color: #b45309;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.sd-api-key-help a:hover { text-decoration: underline; }
+
+/* OpenTu settings-dialog.tsx:3391-3420 — the async toggle is a bare inline row
+   (label + switch on the first line, hint spanning the full width below). */
+.sd-async-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.sd-async-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    cursor: pointer;
+}
+
+/* 基础配置 puts the copy first and the toggle last, so the switch follows the
+   text immediately — no pushing to the right edge, no card background. */
+.sd-grid--stacked .sd-async-label {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    max-width: 100%;
+}
+
+.sd-grid--stacked .sd-async-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: left;
+}
+
+/* The switch hugs the text it belongs to. */
+.sd-grid--stacked .sd-async-label .sd-switch {
+    flex: 0 0 auto;
+    margin-left: 0;
+}
+
+/* The hint must start on its own line below the toggle row. */
+.sd-grid--stacked .sd-async-hint {
+    flex: 1 0 100%;
+    margin-top: 2px;
+}
+
+.sd-secret-toggle {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #64748b;
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.sd-secret-toggle:hover { background: #f1f5f9; color: #0f172a; }
+
+/* 「查看 API Key」 fetches the plaintext from the server, so the button shows a
+   spinner while that request is in flight. */
+.sd-secret-toggle-spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: sd-secret-spin 0.7s linear infinite;
+}
+
+@keyframes sd-secret-spin {
+    to { transform: rotate(360deg); }
+}
+
+.sd-secret-toggle:disabled { cursor: default; opacity: 0.7; }
+.sd-secret-toggle:disabled:hover { background: transparent; color: #64748b; }
+
+.sd-secret-toggle:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.12);
+}
+
+/* ── Profile hero ─────────────────────────────────────────────────── */
+.sd-profile-hero {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    border-radius: 16px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.sd-profile-hero > div { min-width: 0; flex: 1 1 auto; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   BUTTONS
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-button,
+.sd-ghost-button,
+.sd-danger-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: 14px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: box-shadow 0.18s ease, background-color 0.18s ease,
+                border-color 0.18s ease, color 0.18s ease;
+}
+
+.sd-button {
+    background: #111111;
+    border-color: #111111;
+    color: #ffffff;
+}
+
+.sd-button:hover:not(:disabled) {
+    border-color: #000000;
+    background: #000000;
+    color: #ffffff;
+}
+
+.sd-button--fetch {
+    min-height: 38px;
+    min-width: 108px;
+    padding: 0 16px;
+    border-color: #111111;
+    border-radius: 12px;
+    background: #111111;
+    color: #ffffff;
+    box-shadow: none;
+    white-space: nowrap;
+    letter-spacing: 0.01em;
+}
+
+.sd-button--fetch:hover:not(:disabled) {
+    border-color: #000000;
+    background: #000000;
+    color: #ffffff;
+}
+
+.sd-button--fetch:disabled {
+    border-color: #e5e7eb;
+    background: #f3f4f6;
+    color: #94a3b8;
+}
+
+.sd-ghost-button {
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 13px;
+    background: #fff;
+    border-color: var(--sd-border);
+    color: #334155;
+}
+
+.sd-ghost-button:hover:not(:disabled) {
+    border-color: var(--sd-accent-line);
+    color: #b45309;
+    background: #fffaf0;
+}
+
+.sd-ghost-button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.sd-danger-button {
+    min-height: 42px;
+    padding: 0 16px;
+    background: transparent;
+    border-color: transparent;
+    color: #b91c1c;
+}
+
+.sd-danger-button:hover:not(:disabled) {
+    background: #fff5f5;
+    border-color: rgba(248, 113, 113, 0.14);
+}
+
+.sd-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 2px;
+}
+
+.sd-actions--start { justify-content: flex-start; }
+.sd-inline-row { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ENDPOINT PANEL — provider-endpoint-panel
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-endpoint-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid var(--sd-border);
+    border-radius: 14px;
+    background: #f8fafc;
+    box-shadow: none;
+}
+
+.sd-endpoint-toolbar,
+.sd-endpoint-auto,
+.sd-endpoint-test-btn,
+.sd-endpoint-row,
+.sd-endpoint-add {
+    display: flex;
+    align-items: center;
+}
+
+.sd-endpoint-toolbar { justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+.sd-endpoint-count { font-size: 13px; font-weight: 700; color: var(--sd-text); }
+.sd-endpoint-source { font-size: 12px; color: var(--sd-muted); }
+
+.sd-endpoint-auto {
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+    cursor: pointer;
+}
+
+.sd-endpoint-auto input {
+    width: 14px;
+    height: 14px;
+    accent-color: var(--sd-accent);
+}
+
+.sd-endpoint-test-btn,
+.sd-endpoint-add-btn,
+.sd-endpoint-remove {
+    justify-content: center;
+    border: 1px solid var(--sd-border);
+    background: #fff;
+    color: #475569;
+    cursor: pointer;
+    transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+
+.sd-endpoint-test-btn:hover:not(:disabled),
+.sd-endpoint-add-btn:hover:not(:disabled) {
+    border-color: rgba(245, 158, 11, 0.32);
+    color: #b45309;
+    background: #fffaf0;
+}
+
+.sd-endpoint-test-btn {
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.sd-endpoint-test-btn:disabled,
+.sd-endpoint-add-btn:disabled { cursor: not-allowed; opacity: 0.6; }
+
+.sd-endpoint-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 260px;
+    overflow: auto;
+    /* The rows are the listbox options — the browser default for `option`
+       is a system highlight, which painted the whole box blue. */
+    list-style: none;
+}
+
+.sd-endpoint-row {
+    gap: 10px;
+    min-width: 0;
+    padding: 9px 10px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: #ffffff;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+/* The whole row is clickable, so every part of it must carry the pointer —
+   otherwise only the (tiny) name text reads as clickable and the URL line,
+   the status dot and the empty space look inert. */
+.sd-endpoint-row,
+.sd-endpoint-row * {
+    cursor: pointer;
+}
+
+.sd-endpoint-row:focus-visible {
+    outline: 2px solid var(--sd-accent);
+    outline-offset: 1px;
+}
+
+.sd-endpoint-row:hover {
+    border-color: rgba(245, 158, 11, 0.22);
+    background: #fffdf8;
+}
+
+/* The remove button keeps its own affordance inside a clickable row. */
+.sd-endpoint-remove { cursor: pointer; }
+
+.sd-endpoint-row--selected {
+    border-color: rgba(245, 158, 11, 0.38);
+    background: #fffaf0;
+    box-shadow: 0 6px 16px rgba(245, 158, 11, 0.08);
+}
+
+.sd-endpoint-row-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: #cbd5e1;
+}
+
+.sd-endpoint-row--selected .sd-endpoint-row-dot { background: var(--sd-accent); }
+
+.sd-endpoint-row-copy {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sd-endpoint-row-name { font-size: 13px; font-weight: 700; color: var(--sd-text); }
+
+.sd-endpoint-row-url {
+    overflow: hidden;
+    font-size: 12px;
+    color: #475569;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sd-endpoint-row-latency {
+    min-width: 52px;
+    flex: 0 0 auto;
+    text-align: right;
+    font-size: 12px;
+    font-weight: 700;
+    color: #94a3b8;
+}
+
+/* While a 测速 run is in flight the row shows a spinner next to 「测速中」
+   so the panel never looks frozen while the probe is running. */
+.sd-endpoint-row-latency--pending {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    color: #f59e0b;
+    font-weight: 600;
+}
+
+.sd-endpoint-row-dot--pending {
+    animation: sd-endpoint-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes sd-endpoint-pulse {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
+}
+
+/* The spinner used by the 测速 button and by the pending rows. */
+.sd-endpoint-spinner {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    flex: 0 0 auto;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: sd-endpoint-spin 0.7s linear infinite;
+}
+
+@keyframes sd-endpoint-spin {
+    to { transform: rotate(360deg); }
+}
+
+.sd-endpoint-remove {
+    width: 30px;
+    height: 30px;
+    flex: 0 0 auto;
+    padding: 0;
+    border-radius: 9px;
+}
+
+/* The add button now carries the 测速 class, so it inherits that pill's
+   look. It stays square and matches the input's 34px control height. */
+.sd-endpoint-add .sd-endpoint-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+    padding: 0;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.sd-endpoint-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--sd-border);
+    background: #fff;
+    color: #475569;
+}
+
+.sd-endpoint-remove:hover:not(:disabled) {
+    border-color: rgba(245, 158, 11, 0.32);
+    color: #b45309;
+    background: #fffaf0;
+}
+
+.sd-endpoint-add { gap: 8px; }
+
+.sd-endpoint-add input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--sd-border);
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--sd-text);
+    background: #fff;
+    outline: none;
+}
+
+.sd-endpoint-add input:focus {
+    outline: none;
+    border-color: rgba(245, 158, 11, 0.28);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.08);
+}
+
+.sd-endpoint-error { font-size: 12px; color: #dc2626; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   PRICING — pricing-field-group.tsx
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* The pricing block reuses `.sd-section` purely for its 18px inline inset, so
+   it must not inherit the section chrome: no 12px flex gap (its own rows carry
+   the rhythm) and no hairline top border from `.sd-section + .sd-section`. */
+.sd-content-panel--providers .sd-section.sd-pricing-group {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px 18px;
+}
+
+.sd-content-panel--providers .sd-section.sd-pricing-group + .sd-section,
+.sd-content-panel--providers .sd-section + .sd-pricing-group {
+    margin-top: 0;
+    border-top: none;
+}
+
+/* The pricing fields live OUTSIDE `.sd-grid--stacked`, so they miss the grid's
+   `gap: 7px` label→control override and inherit `.sd-field`'s 10px instead.
+   Apply it here so 模型价格 URL / ¥/1USD read on the same rhythm as the base
+   fields directly above them. */
+.sd-pricing-row .sd-field {
+    gap: 7px;
+}
+
+/* The pricing rows line up with the stacked fields above: labels sit above
+   their controls and the row is bottom-aligned so the inputs share a baseline
+   with the taller label captions. */
+.sd-pricing-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 20px;
+}
+
+.sd-pricing-url {
+    flex: 1;
+    min-width: 0;
+}
+
+.sd-pricing-rate { width: 110px; flex: 0 0 110px; }
+
+.sd-pricing-group-select { flex: 1; min-width: 0; }
+.sd-pricing-group-select--empty { flex: 1; min-width: 0; }
+
+.sd-pricing-fetch {
+    align-self: flex-end;
+    flex: 0 0 auto;
+}
+
+/* ── Inline notes (pricing result, discovery status, tuzi alerts) ─── */
+.sd-note {
+    padding: 10px 14px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    font-size: 12.5px;
+    line-height: 1.6;
+}
+
+.sd-note--info    { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+.sd-note--warn   { border-color: #fde68a; background: #fffbeb; color: #b45309; }
+.sd-note--error   { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+
+.sd-model-price {
+  position: relative;
+  flex-shrink: 0;
+  max-width: 100%;
+    margin-left: auto;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    color: var(--sd-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* OpenTu shows the two-part price inline and the full breakdown on hover
+   (settings-dialog.tsx:599-604). Magpie has no HoverTip component, so the
+   detail rides along in `data-sd-price-detail` and surfaces as a tooltip. */
+.sd-model-price[data-sd-price-detail]:hover::after {
+    content: attr(data-sd-price-detail);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    max-width: 280px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--sd-border);
+    background: var(--sd-panel);
+    color: var(--sd-text);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+    font-size: 11px;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    white-space: normal;
+    text-align: left;
+    overflow: visible;
+    text-overflow: clip;
+    pointer-events: none;
+}
+
+/* A model the current group cannot bill renders no price at all — OpenTu
+   ModelPriceLabel returns null in the same case. */
+.sd-model-type-item-id--has-desc {
+    cursor: help;
+    border-bottom: 1px dotted var(--sd-muted);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   MODEL SUMMARY — renderProviderModelSummary
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-model-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 0 4px;
+}
+
+/* OpenTu settings-dialog.scss — the search is a bordered label shell with a
+   leading magnifier icon and a trailing clear button. */
+.sd-model-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 12px;
+    background: #f8fafc;
+    color: #94a3b8;
+    transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.sd-model-search:focus-within {
+    border-color: rgba(245, 158, 11, 0.28);
+    background: #fff;
+}
+
+.sd-model-search--disabled { background: #f8fafc; color: #cbd5e1; }
+
+.sd-model-search-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--sd-text);
+}
+
+.sd-model-search-input::placeholder { color: #94a3b8; }
+.sd-model-search-input:disabled { color: #94a3b8; cursor: not-allowed; }
+
+.sd-model-search-clear {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+    border: 0;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease;
+}
+
+.sd-model-search-clear[hidden] { display: none; }
+.sd-model-search-clear:hover { background: rgba(148, 163, 184, 0.14); color: #475569; }
+
+/* ── Custom model panel ───────────────────────────────────────────── */
+.sd-custom-model-panel {
+    padding: 12px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 12px;
+    background: #fbfcfd;
+}
+
+/* The form reads as two compact rows: 模型 ID · 模型类型 · 调用方式,
+   then 显示名称 · 描述 · 添加自定义模型. */
+.sd-custom-model-row {
+    display: grid;
+    gap: 10px;
+    align-items: end;
+}
+
+.sd-custom-model-row--display { margin-top: 12px; }
+
+/* The first row packs the three primary inputs side by side: the model id
+   takes the slack, the two pickers stay at a readable width. */
+.sd-custom-model-row--primary {
+    grid-template-columns: minmax(180px, 1.6fr) minmax(140px, 1fr) minmax(160px, 1.2fr);
+}
+
+/* 显示名称 · 描述 · 添加自定义模型 share the second row. */
+.sd-custom-model-row--display {
+    grid-template-columns: minmax(140px, 1fr) minmax(160px, 1.2fr) auto;
+}
+
+/* The 添加自定义模型 button is aligned with the inputs of its row. */
+.sd-custom-model-row-actions {
+    display: flex;
+    align-items: flex-end;
+}
+
+.sd-field--id,
+.sd-field--type,
+.sd-field--preset { min-width: 0; }
+
+@media (max-width: 720px) {
+    .sd-custom-model-row--primary,
+    .sd-custom-model-row--display { grid-template-columns: 1fr; }
+}
+
+/* The button shares the 42px control height of the inputs beside it. */
+.sd-custom-model-submit {
+    min-height: 42px;
+    justify-content: center;
+    white-space: nowrap;
+}
+
+.sd-custom-model-note {
+    margin-top: 10px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--sd-muted);
+}
+
+.sd-custom-model-error {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #dc2626;
+}
+
+.sd-custom-model-error[hidden] { display: none; }
+
+/* The 「自定义接口配置」 disclosure, inside the 接口配置 section. */
+.sd-custom-model-advanced-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 36px;
+    padding: 0 12px;
+    margin-top: 10px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 10px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.sd-custom-model-advanced-toggle:hover {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.14);
+}
+
+.sd-custom-model-advanced-toggle svg {
+    flex-shrink: 0;
+    color: #94a3b8;
+}
+
+.sd-custom-model-advanced-state {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--sd-muted);
+}
+
+/* The expanded body of the disclosure. */
+.sd-custom-model-advanced {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+    padding: 12px;
+    margin-top: 10px;
+    border: 1px solid rgba(15, 23, 42, 0.07);
+    border-radius: 12px;
+    background: #ffffff;
+}
+
+.sd-custom-model-template-tip {
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--sd-muted);
+}
+
+.sd-custom-model-template-tip code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: #f1f5f9;
+    color: #334155;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+}
+
+/* The code-ish inputs of the advanced section. */
+.sd-textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 9px 13px;
+    border: 1px solid var(--sd-border);
+    border-radius: 12px;
+    box-sizing: border-box;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--sd-text);
+    background: #ffffff;
+    resize: vertical;
+}
+
+.sd-textarea--code {
+    min-height: 110px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.sd-textarea--compact { min-height: 72px; }
+
+/* ── Type groups ──────────────────────────────────────────────────── */
+.sd-model-type-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px 12px;
+    border-radius: 16px;
+    background: #fbfcfd;
+}
+
+.sd-model-type-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: -4px;
+    padding: 4px 4px 6px;
+    border-bottom: 1px solid rgba(226, 232, 240, 0.8);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.18s ease;
+}
+
+.sd-model-type-header:hover { background-color: rgba(15, 23, 42, 0.03); }
+.sd-model-type-header:hover .sd-model-type-toggle { color: #475569; }
+
+.sd-model-type-meta { display: flex; align-items: center; gap: 8px; }
+
+.sd-model-type-toggle {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    color: #94a3b8;
+    transition: color 0.18s ease;
+}
+
+.sd-model-type-title { font-size: 13px; font-weight: 700; color: var(--sd-text); }
+.sd-model-type-count { font-size: 12px; font-weight: 700; color: var(--sd-muted); }
+
+.sd-model-group-test {
+    min-width: 84px;
+    height: 32px;
+    border-radius: 10px;
+    border: 1px solid rgba(59, 130, 246, 0.25);
+    background: rgba(59, 130, 246, 0.08);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: #1d4ed8;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.sd-model-group-test:hover:not(:disabled) {
+    background: rgba(59, 130, 246, 0.18);
+    border-color: rgba(59, 130, 246, 0.45);
+}
+
+.sd-model-group-test:disabled { cursor: not-allowed; opacity: 0.48; }
+
+.sd-model-type-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0 16px;
+}
+
+/* The group list is collapsed by setting the `hidden` attribute, but the
+   author `display: grid` above outranks the UA's `[hidden] { display: none }`
+   — so the rows stayed visible and the header looked inert. These two rules
+   restore the collapse. */
+.sd-model-type-list[hidden] { display: none; }
+
+.sd-model-type-item {
+    --model-brand-accent: #475569;
+    --model-brand-surface: #f8fafc;
+    --model-brand-border: rgba(71, 85, 105, 0.14);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 2px;
+    border-bottom: 1px solid rgba(241, 245, 249, 0.88);
+}
+
+.sd-model-type-item-logo {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: var(--model-brand-surface);
+    color: var(--model-brand-accent);
+}
+
+.sd-model-type-item-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1 1 auto;
+}
+
+.sd-model-type-item-id {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--sd-text);
+    word-break: break-all;
+}
+
+.sd-model-type-item-id--has-desc {
+    text-decoration: underline dotted var(--sd-muted);
+    text-underline-offset: 3px;
+    cursor: help;
+}
+
+.sd-model-type-item-vendor { font-size: 12px; color: var(--sd-muted); }
+
+.sd-model-type-item-btns {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+}
+
+.sd-model-status {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex: none;
+}
+
+.sd-model-status--ok { background: #22c55e; }
+.sd-model-status--fail { background: #ef4444; }
+
+.sd-model-tip-trigger { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+
+.sd-model-icon-btn {
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.sd-model-icon-btn:disabled { cursor: not-allowed; opacity: 0.4; }
+.sd-model-icon-btn--test { color: #2563eb; }
+
+.sd-model-icon-btn--test:hover:not(:disabled) {
+    background: rgba(59, 130, 246, 0.1);
+    border-color: rgba(59, 130, 246, 0.2);
+}
+
+.sd-model-icon-btn--delete { color: #94a3b8; }
+
+.sd-model-icon-btn--delete:hover:not(:disabled) {
+    color: #dc2626;
+    background: rgba(220, 38, 38, 0.08);
+    border-color: rgba(220, 38, 38, 0.15);
+}
+
+.sd-model-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 96px;
+    padding: 18px;
+    border-radius: 16px;
+    background: #f8fafc;
+    font-size: 12px;
+    color: var(--sd-muted);
+    text-align: center;
+}
+
+.sd-model-empty--error { color: #dc2626; }
+
+/* ── Compatibility card ───────────────────────────────────────────── */
+.sd-compat-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 18px;
+    background: #fffaf0;
+    border: 1px solid rgba(245, 158, 11, 0.14);
+}
+
+.sd-compat-title { font-size: 13px; font-weight: 700; color: #92400e; }
+
+.sd-compat-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.sd-compat-meta span { font-size: 12px; color: #78350f; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   PRESETS
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-routes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+}
+
+.sd-route-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 18px;
+    border: 1px solid var(--sd-border);
+    background: #fff;
+}
+
+.sd-route-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.sd-route-card-title { font-size: 15px; font-weight: 700; color: var(--sd-text); }
+
+.sd-route-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--sd-muted);
+}
+
+.sd-route-model-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+}
+
+/* The route card's model trigger — the same minimal affordance the composer's
+   model dropdown uses (vendor mark + model name + chevron). */
+.sd-route-model-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 10px;
+    border: 1px solid var(--sd-border);
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    text-align: left;
+    font-size: 13px;
+    color: var(--sd-text);
+    transition: border-color .15s ease, background .15s ease;
+}
+.sd-route-model-trigger:hover { border-color: var(--sd-accent, #f59e0b); }
+.sd-route-model-trigger--empty .sd-route-model-trigger-name { color: var(--sd-muted); }
+
+.sd-route-model-trigger-icon {
+    width: 15px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.sd-route-model-trigger-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sd-route-model-trigger-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--sd-muted);
+}
+
+/* The three-column model board. It reuses the composer's
+   `model-dropdown__menu--panel` and `vendor-tab-panel` styles from
+   gallery.css, so the preset picker looks exactly like the composer's
+   dropdown. */
+.sd-route-model-dropdown {
+    position: fixed;
+    z-index: 12000;
+    width: 600px;
+    max-height: 450px;
+    background: #fff;
+    border: 1px solid var(--sd-border);
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .16);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+/* OpenTu settings-dialog.scss:1204-1210 — `empty-panel` is the only survivor
+   of the shared notice/empty-panel pair; the `sd-notice` variants were never
+   emitted (the reference renders no inline notice inside this panel). */
+.sd-empty-panel {
+    padding: 14px 16px;
+    border-radius: 16px;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    background: var(--sd-surface-soft);
+    font-size: 12px;
+    color: var(--sd-muted);
+}
+
+.sd-placeholder {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 48px 24px;
+    text-align: center;
+}
+
+.sd-placeholder-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+.sd-placeholder-desc { font-size: 12px; color: var(--sd-muted); line-height: 1.6; }
+
+/* ── Toggles ──────────────────────────────────────────────────────── */
+/* Still used by the Tuzi token view (api-config-tuzi.js). */
+.sd-preference {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    width: 100%;
+}
+
+.sd-preference--panel { padding-top: 8px; }
+
+.sd-toggle-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.sd-toggle-title { font-size: 14px; font-weight: 700; color: var(--sd-text); }
+.sd-toggle-desc { font-size: 12px; color: var(--sd-muted); }
+
+.sd-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+/* TDesign-style switch (size="small"): 28×16 track, 12px handle. */
+.sd-switch {
+    position: relative;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+}
+
+.sd-switch input {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.sd-switch__track {
+    width: 28px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 999px;
+    background: #dcdcdc;
+    transition: background-color 0.2s ease;
+}
+
+.sd-switch__handle {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    transition: transform 0.2s ease;
+}
+
+.sd-switch--on .sd-switch__track { background: var(--sd-accent); }
+.sd-switch--on .sd-switch__handle { transform: translateX(12px); }
+
+.sd-switch input:focus-visible + .sd-switch__track {
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+}
+
+/* The Tuzi account panel nests its `sd-token-row` items here
+   (api-config-tuzi.js:193). The former `.sd-list-row` rules were dead — that
+   class is never emitted; the token rows carry their own `sd-token-*` styles. */
+.sd-list-rows { display: flex; flex-direction: column; gap: 8px; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   PROVIDER CONTEXT MENU (克隆 / 删除)
+   Ported from OpenTu shared/context-menu.scss:1-69 — the settings dialog
+   opens this on right-click over a provider row (tsx:1862-1868). Magpie
+   renders it as a bare fixed panel so no React portal is needed.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-context-menu {
+    position: fixed;
+    z-index: 20000;
+    min-width: 220px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: #fff;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18);
+    font-family: inherit;
+}
+
+.sd-context-menu-item {
+    min-height: 34px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #334155;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sd-context-menu-item:hover { background: rgba(15, 23, 42, 0.05); }
+.sd-context-menu-item--danger { color: #dc2626; }
+
+.sd-context-menu-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.sd-context-menu-divider {
+    height: 1px;
+    margin: 4px 0;
+    background: rgba(15, 23, 42, 0.08);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   TOAST
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* The settings toast floats at the top of the window, matching the main
+   gallery toast (see .toast in gallery.css) so every notice in Magpie
+   lands in the same place. It used to sit at the bottom. */
+.sd-toast {
+    position: fixed;
+    left: 50%;
+    top: 16px;
+    transform: translate(-50%, -12px);
+    z-index: 6000;
+    max-width: 420px;
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: rgba(17, 17, 19, 0.92);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 12px 32px -4px rgba(17, 17, 19, 0.28);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.sd-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.sd-toast--ok { background: rgba(21, 128, 61, 0.94); }
+.sd-toast--error { background: rgba(190, 23, 68, 0.94); }
+.sd-toast--warn { background: rgba(180, 83, 9, 0.94); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   MODEL DISCOVERY DIALOG (OpenTu model-discovery-dialog)
+   Own `mdd-` prefix so it never collides with the `sd-` main family.
+   Values below are copied 1:1 from model-discovery-dialog.scss; only the
+   selector prefix and the two Magpie-only wrapper rules differ.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.mdd-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 5120;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgba(15, 23, 42, 0.28);
+    backdrop-filter: blur(2px);
+}
+
+.mdd-backdrop.hidden { display: none; }
+
+.mdd-dialog {
+  --md-text: #0f172a;
+  --md-muted: #64748b;
+  --md-border: #e2e8f0;
+  --md-surface: #ffffff;
+  --md-surface-muted: #f8fafc;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 22px 18px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, #fbfcfe 0%, #f6f8fc 100%);
+  box-shadow: 0 20px 56px rgba(15, 23, 42, 0.12);
+  overflow: hidden;
+}
+
+.mdd-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mdd-headline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mdd-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--md-text);
+}
+
+/* OpenTu renders no subtitle line in the dialog header (the provider name is
+   already in the panel behind it); Magpie keeps a one-line context note. */
+.mdd-sub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--md-muted);
+}
+
+.mdd-header-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* OpenTu `header-pill` — the Magpie build keeps the shorter `mdd-stat` name
+   because that is what the renderer emits. */
+.mdd-stat {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mdd-stat--accent {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+/* Magpie-only: an error state for a failed upstream fetch. */
+.mdd-empty--error {
+  color: #dc2626;
+}
+
+.mdd-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--md-border);
+  border-radius: 999px;
+  background: var(--md-surface);
+  color: #475569;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.mdd-close:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.mdd-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mdd-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 13px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 13px;
+  background: var(--md-surface);
+  color: var(--md-muted);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.mdd-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: var(--md-text);
+}
+
+.mdd-ghost-button,
+.mdd-button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.18s ease, transform 0.18s ease, background 0.18s ease;
+}
+
+.mdd-ghost-button:disabled,
+.mdd-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.mdd-ghost-button {
+  background: #eef2f7;
+  color: #334155;
+}
+
+.mdd-ghost-button:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+.mdd-ghost-button--muted {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.mdd-type-tabs {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 40px;
+  padding: 0 2px 4px;
+  border-bottom: 0;
+}
+
+.mdd-type-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+  padding: 0 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  position: relative;
+  transition: color 0.18s ease;
+}
+
+.mdd-type-tab::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 0.18s ease;
+}
+
+.mdd-type-tab--active {
+  color: #0f172a;
+}
+
+.mdd-type-tab--active::after {
+  background: #f59e0b;
+}
+
+.mdd-type-tab:hover {
+  color: #b45309;
+}
+
+.mdd-type-tab-count {
+  font-size: 12px;
+  color: currentColor;
+  opacity: 0.82;
+  font-variant-numeric: tabular-nums;
+}
+
+.mdd-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 10px 0 0;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+.mdd-group-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 14px 12px 14px;
+  background: transparent;
+}
+
+.mdd-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  color: var(--md-muted);
+  font-size: 14px;
+}
+
+.mdd-vendor-group {
+  --vendor-accent: #475569;
+  --vendor-surface: #f8fafc;
+  --vendor-border: rgba(71, 85, 105, 0.14);
+  border-bottom: 1px solid #eef2f7;
+  background: transparent;
+}
+
+.mdd-vendor-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.mdd-vendor-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mdd-vendor-logo-shell {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--vendor-accent);
+}
+
+/* OpenTu paints the real vendor logo here (`ModelVendorMark`). Magpie now
+   ships the same marks as inline SVG (`model-vendor-brand.js`), so the
+   vendor header shows the brand's own logo instead of a tinted initial.
+   The `.mdd-vendor-badge` fallback stays for the case where the brand
+   module is unavailable. */
+.mdd-vendor-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--vendor-surface);
+  border: 1px solid var(--vendor-border);
+  color: var(--vendor-accent);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.mdd-vendor-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--vendor-surface);
+  border: 1px solid var(--vendor-border);
+  color: var(--vendor-accent);
+  overflow: hidden;
+}
+
+.mdd-vendor-mark svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.mdd-vendor-copy {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mdd-vendor-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--md-text);
+}
+
+.mdd-vendor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.mdd-vendor-meta-pill {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mdd-vendor-spacer {
+  flex: 1;
+  min-width: 24px;
+  height: 1px;
+  background: #edf2f7;
+}
+
+.mdd-vendor-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.mdd-vendor-selected {
+  display: inline-flex;
+  align-items: center;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mdd-vendor-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: var(--vendor-accent);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.mdd-vendor-chevron {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  transition: transform 0.18s ease;
+}
+
+.mdd-vendor-chevron--expanded {
+  transform: rotate(180deg);
+}
+
+.mdd-vendor-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: visible;
+  padding: 2px 4px 16px 40px;
+  background: transparent;
+}
+
+.mdd-type-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mdd-type-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-left: 0;
+}
+
+.mdd-type-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0.04em;
+}
+
+.mdd-type-section-count {
+  display: none;
+}
+
+.mdd-model-stack {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(240px, 1fr));
+  gap: 0 18px;
+  padding-left: 0;
+}
+
+.mdd-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(241, 245, 249, 0.9);
+  background: transparent;
+  cursor: pointer;
+  transition: color 0.18s ease, opacity 0.18s ease;
+}
+
+.mdd-item:hover {
+  color: var(--vendor-accent);
+  opacity: 0.88;
+}
+
+.mdd-item--checked {
+  color: var(--vendor-accent);
+}
+
+.mdd-checkbox {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mdd-checkmark {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #fff;
+}
+
+.mdd-item--checked .mdd-checkmark {
+  border-color: var(--vendor-accent);
+  background: var(--vendor-accent);
+}
+
+.mdd-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.mdd-item-id {
+  font-size: 13px;
+  color: var(--md-text);
+  word-break: break-all;
+}
+
+.mdd-item-id--checked {
+  font-weight: 700;
+}
+
+/* The brand mark in front of every model name — OpenTu paints the same
+   per-vendor logo next to each row, so a model reads as
+   "<brand logo> gpt-image-2" instead of a bare id. */
+.mdd-item-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--vendor-accent);
+}
+
+.mdd-item-mark svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+/* The 「推荐」 badge on an unselected built-in model. It disappears once the
+   model is checked, so a selected row shows only its name. */
+.mdd-item-recommended {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--vendor-surface);
+  border: 1px solid var(--vendor-border);
+  color: var(--vendor-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.6;
+  vertical-align: 1px;
+}
+
+.mdd-item-test {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+/* Flattened from model-discovery-dialog.scss:450-468 — the source uses SCSS
+   `&:hover` nesting, which a plain-CSS parser (and some legacy engines) drops. */
+.mdd-item-test:hover {
+    color: #2563eb;
+    background: rgba(59, 130, 246, 0.08);
+    border-color: rgba(59, 130, 246, 0.18);
+}
+
+.mdd-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.mdd-footer-bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.mdd-selection-count {
+  font-size: 12px;
+  color: var(--md-muted);
+}
+
+.mdd-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mdd-button--secondary {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.mdd-button--secondary:hover:not(:disabled) {
+  background: #cbd5e1;
+}
+
+.mdd-button--primary {
+  background: linear-gradient(135deg, #f59e0b, #f97316);
+  color: #fff;
+}
+
+.mdd-button--primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+@media (max-width: 900px) {
+  .mdd {
+    width: min(100vw - 16px, 100%);
+    height: calc(100vh - 16px);
+    max-height: calc(100vh - 16px);
+    padding: 16px;
+  }
+
+  .mdd-toolbar,
+  .mdd-footer,
+  .mdd-vendor-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mdd-vendor-copy {
+    align-items: flex-start;
+  }
+
+  .mdd-vendor-spacer {
+    display: none;
+  }
+
+  .mdd-actions,
+  .mdd-footer-bulk {
+    width: 100%;
+  }
+
+  .mdd-actions > *,
+  .mdd-footer-bulk > * {
+    flex: 1;
+  }
+
+  .mdd-vendor-side {
+    justify-content: flex-end;
+  }
+
+  .mdd-type-tabs {
+    gap: 14px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 8px;
+    scrollbar-width: none;
+  }
+
+  .mdd-type-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mdd-type-section {
+    gap: 6px;
+  }
+
+  .mdd-model-stack {
+    grid-template-columns: 1fr;
+    padding-left: 0;
+  }
+
+  .mdd-type-section-header {
+    padding-left: 0;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   TUZI ACCOUNT PANEL
+   ═══════════════════════════════════════════════════════════════════ */
+
+.sd-tuzi-panel { display: flex; flex-direction: column; gap: 12px; }
+.sd-tuzi-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+
+.sd-tuzi-metric {
+    padding: 10px 12px;
+    border: 1px solid var(--sd-border);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.sd-tuzi-metric-label { font-size: 10.5px; color: var(--sd-muted); font-weight: 600; }
+
+.sd-tuzi-metric-value {
+    margin-top: 3px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+
+.sd-tuzi-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.sd-tuzi-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--sd-border);
+    border-radius: 999px;
+    background: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+    cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.sd-tuzi-group--active {
+    border-color: var(--sd-accent-line);
+    background: var(--sd-accent-soft);
+    color: #b45309;
+}
+
+.sd-tuzi-group input { accent-color: var(--sd-accent); }
+
+.sd-token-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 9px 11px;
+    border: 1px solid var(--sd-border);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.sd-token-row--selected { border-color: var(--sd-accent-line); background: #fffaf0; }
+.sd-token-copy { flex: 1 1 auto; min-width: 0; }
+.sd-token-name { font-size: 13px; font-weight: 700; color: var(--ink); }
+
+.sd-token-meta {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--sd-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   RESPONSIVE — settings-dialog.scss:2141-2574
+   ═══════════════════════════════════════════════════════════════════ */
+
+@media (max-width: 980px) {
+    .sd-dialog { padding: 12px; }
+
+    .sd-layout { grid-template-columns: 1fr; gap: 14px; }
+
+    .sd-workspace { grid-template-columns: 1fr; gap: 14px; }
+    .sd-workspace--single { grid-template-columns: 1fr; }
+
+    /* OpenTu settings-dialog.scss:1761-1771 — inside the compact range the
+       catalogue column survives as long as the dialog is wide enough for two
+       columns; `--show-sidebar` restores the 264px column and the gap-less
+       split that the single-column rule above would otherwise apply. */
+    .sd-workspace--show-sidebar {
+        grid-template-columns: 264px minmax(0, 1fr);
+        gap: 0;
+    }
+
+    .sd-workspace--show-sidebar .sd-sidebar {
+        padding: 12px 12px 12px 14px;
+        border-right: 1px solid rgba(15, 23, 42, 0.05);
+    }
+
+    .sd-workspace--show-sidebar .sd-content-panel { padding: 14px 16px 16px; }
+
+    .sd-main { width: 100%; border-radius: 24px; }
+
+    .sd-grid,
+    .sd-grid--stacked { grid-template-columns: 1fr; }
+
+    .sd-routes,
+    .sd-model-type-list { grid-template-columns: 1fr; }
+
+    .sd-model-toolbar { flex-direction: column; align-items: stretch; }
+    .sd-model-search { width: 100%; }
+    .sd-custom-model-row--primary,
+    .sd-custom-model-row--display { grid-template-columns: 1fr; }
+
+    /* Nav rail becomes a horizontal scroller with an underline indicator. */
+    .sd-nav { width: 100%; min-height: auto; }
+    .sd-nav-shell {
+        padding: 0;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    }
+
+    .sd-nav-list {
+        flex-direction: row;
+        overflow-x: auto;
+        justify-content: flex-start;
+        gap: 0;
+        width: 100%;
+        padding: 0 4px;
+        scrollbar-width: none;
+    }
+
+    .sd-nav-list::-webkit-scrollbar { display: none; }
+
+    .sd-nav-item {
+        min-width: 0;
+        min-height: 56px;
+        flex: 1 1 0;
+        align-items: center;
+        padding: 0 12px 10px;
+        border-radius: 0;
+        text-align: center;
+        color: var(--sd-muted);
+        transform: translateY(0);
+        transition: color 0.18s ease, transform 0.18s ease;
+    }
+
+    .sd-nav-item:hover { background: transparent; color: var(--sd-text); }
+
+    .sd-nav-item::after {
+        content: '';
+        position: absolute;
+        left: 18px;
+        right: 18px;
+        bottom: 0;
+        height: 3px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%);
+        opacity: 0;
+        transform: scaleX(0.58);
+        transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .sd-nav-item--active {
+        background: transparent;
+        color: var(--sd-text);
+        transform: translateY(-1px);
+    }
+
+    .sd-nav-item--active::before { display: none; }
+    .sd-nav-item--active::after { opacity: 1; transform: scaleX(1); }
+    .sd-nav-item-title { font-size: 15px; text-align: center; }
+
+    /* Sidebar collapses above the content. */
+    .sd-sidebar { padding: 0; border-right: none; border-bottom: none; }
+    .sd-sidebar-shell { height: auto; gap: 14px; }
+
+    .sd-provider-groups {
+        gap: 18px;
+        padding: 0;
+        overflow: visible;
+    }
+
+    .sd-provider-group--account { padding-top: 16px; }
+
+    .sd-provider-group-list {
+        gap: 0;
+        padding: 0;
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        border-radius: 24px;
+        background: #ffffff;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.05);
+        overflow: hidden;
+    }
+
+    .sd-provider-row {
+        padding: 14px 16px;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    .sd-provider-row + .sd-provider-row {
+        border-top: 1px solid rgba(226, 232, 240, 0.86);
+    }
+
+    /* OpenTu keeps the grey selected fill (#f4f6f9) at every breakpoint —
+       only the row chrome (radius / separators) changes on mobile. */
+    .sd-provider-row--active { background: #f4f6f9; box-shadow: none; }
+    .sd-provider-row--active::before { display: none; }
+
+    .sd-sidebar-add {
+        justify-content: center;
+        min-height: 46px;
+        border: 1px dashed rgba(245, 158, 11, 0.22);
+        background: #fffaf0;
+        color: #92400e;
+    }
+
+    .sd-provider-switch {
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+        min-width: 58px;
+    }
+
+    .sd-provider-switch-copy { display: inline-flex; }
+
+    .sd-content-panel { gap: 14px; padding: 14px; }
+
+    .sd-content-panel--providers .sd-section {
+        padding: 16px;
+        border-radius: 22px;
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        background: #ffffff;
+        box-shadow: 0 14px 34px rgba(15, 23, 42, 0.05);
+    }
+
+    .sd-content-panel--providers .sd-section + .sd-section {
+        margin-top: 12px;
+        border-top: none;
+    }
+
+    .sd-section-header,
+    .sd-panel-header,
+    .sd-compat-card { flex-direction: column; align-items: stretch; }
+
+    .sd-profile-hero { align-items: flex-start; }
+    .sd-inline-row { width: 100%; }
+    .sd-actions { flex-direction: column; align-items: stretch; }
+
+    .sd-preference {
+        align-items: stretch;
+        padding: 16px 18px;
+        border-radius: 20px;
+        background: rgba(255, 255, 255, 0.78);
+        border: 1px solid rgba(15, 23, 42, 0.06);
+    }
+
+    /* The discovery dialog carries its own `@media (max-width: 900px)` block
+       further down (ported verbatim from model-discovery-dialog.scss). */
+    .mdd-toolbar { flex-direction: column; align-items: stretch; }
+
+    .mdd-type-section { gap: 6px; }
+    .mdd-model-stack { grid-template-columns: 1fr; padding-left: 0; }
+    .mdd-type-section-header { padding-left: 0; }
+}
+
+@media (max-width: 640px) {
+    .sd-dialog { padding: 0; }
+
+    .sd-button,
+    .sd-ghost-button,
+    .sd-danger-button { width: 100%; }
+
+    .sd-nav-item { min-height: 52px; padding: 0 10px 8px; }
+    .sd-nav-item-title { font-size: 13px; }
+
+    .sd-content-panel { gap: 12px; padding: 10px; }
+
+    .sd-content-panel--providers .sd-section { padding: 14px; }
+
+    .sd-section-title { font-size: 15px; }
+
+    .sd-inline-meta { gap: 6px; }
+    .sd-inline-meta > span:not(:last-child)::after { margin-left: 6px; }
+
+    .sd-field { gap: 8px; }
+
+    .sd-input,
+    .sd-select { height: 44px; font-size: 16px; }
+
+    .sd-model-type-list { grid-template-columns: 1fr; }
+    .sd-custom-model-submit { width: 100%; }
+
+    .sd-preference { flex-direction: column; align-items: stretch; gap: 12px; }
+
+    .sd-provider-row { padding: 12px; }
+    .sd-provider-switch { justify-content: flex-end; }
+    .sd-provider-switch-copy { display: none; }
+
+    .sd-tuzi-metrics { grid-template-columns: minmax(0, 1fr); }
+
+    .mdd-title { font-size: 20px; }
+}

@@ -1,0 +1,117 @@
+/* ══════════════════════════════════════════════════════════════════
+   风格库面板与编辑器
+   与「提示词库」面板同一套视觉语言：白色卡片、细描边、柔和阴影、
+   胶囊按钮。风格库专属类统一以 ws-style- / ws-styles- 前缀命名。
+   ══════════════════════════════════════════════════════════════════ */
+
+#wsStylesPanel { gap: 0; }
+
+/* ── 工具栏：新建按钮 + 搜索框，同一高度 ─────────────────────── */
+#wsStylesPanel .ws-pt-bar { align-items: stretch; }
+.ws-style-search { position: relative; flex: 1; min-width: 0; display: flex; }
+.ws-style-search__icon {
+    position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    width: 14px; height: 14px; color: var(--subtle, #a1a1aa); pointer-events: none;
+}
+.ws-style-search__clear {
+    position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+    width: 18px; height: 18px; display: none; place-items: center;
+    border: 0; border-radius: 999px; background: rgba(17,17,19,.08);
+    color: var(--muted, #71717a); font-size: 11px; line-height: 1; cursor: pointer;
+}
+.ws-style-search__clear:hover { background: var(--ink, #111113); color: #fff; }
+.ws-style-search.has-value .ws-style-search__clear { display: grid; }
+.ws-style-search .ws-search-input { padding-left: 30px; padding-right: 28px; height: 36px; }
+
+/* ── 工具栏右侧 ⋯ 与分组头：复用 gallery.css 的 .ws-pt-more / .ws-pt-section / .ws-pt-segment ── */
+#wsStylesPanel .ws-pt-more { align-self: center; }
+.ws-style-gallery-row { margin-top: 10px; }
+.ws-style-gallery-row .sd-button { display: inline-flex; align-items: center; gap: 6px; }
+.ws-style-editor-foot { display: flex; justify-content: flex-end; margin-top: 14px; padding-top: 12px; border-top: 1px solid #eef0f3; }
+.ws-style-row-meta { font-size: 10.5px; color: var(--subtle, #a1a1aa); }
+.ws-style-row-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.ws-style-row-actions .ws-pt-copy {
+    position: static; display: grid; place-items: center;
+    width: 22px; height: 22px; border: 0; border-radius: 7px;
+    background: transparent; color: var(--muted, #71717a); cursor: pointer;
+}
+.ws-style-row-actions .ws-pt-copy:hover { background: #F3F4F6; color: var(--ink, #111113); }
+.ws-style-row-actions .ws-pt-copy.is-on { color: #d97706; }
+
+/* ── 卡片网格 ─────────────────────────────────────────────────── */
+/* 卡片网格与卡片本体直接复用 gallery.css 中提示词卡的
+   .ws-prompts-list / .ws-prompt-card（同一套双列网格、Bento 封面、
+   标题行、底部信息行），这里只补风格卡特有的小差异。 */
+.ws-styles-list .ws-empty {
+    grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 34px 12px; border: 1px dashed #e4e6eb; border-radius: 18px;
+    background: rgba(255,255,255,.55); text-align: center; font-size: 11.5px; line-height: 1.6;
+}
+.ws-prompt-card.is-archived { opacity: .72; }
+/* 收藏星标在标题行动作区与置顶/归档同尺寸；已收藏时点亮。 */
+.ws-prompt-card__actions .ws-pt-copy.is-on { color: #d97706; }
+.ws-prompt-card__actions .ws-pt-copy.is-on:hover { color: #b45309; }
+/* 风格卡摘要下的一行色板预览，与编辑器色板共用同一组色点样式。 */
+.ws-style-card__dots { margin-top: 6px; min-height: 13px; }
+.ws-style-dots { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-height: 17px; }
+.ws-style-dot { width: 13px; height: 13px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(17,17,19,.14); box-shadow: inset 0 0 0 1.5px #fff; }
+.ws-style-dots__empty { font-size: 10.5px; color: var(--subtle, #a1a1aa); }
+/* 编辑器完整度条（卡片底部已改为文字信息，不再用进度条）。 */
+.ws-style-score { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+.ws-style-score__track { flex: 1; min-width: 0; height: 6px; border-radius: 999px; background: #ececf1; overflow: hidden; }
+.ws-style-score__fill { height: 100%; min-width: 3px; border-radius: 999px; background: linear-gradient(90deg, #3f3f46, #111113); transition: width .3s ease; }
+.ws-style-score__fill.is-low { background: linear-gradient(90deg, #f59e0b, #d97706); }
+.ws-style-score__fill.is-mid { background: linear-gradient(90deg, #6366f1, #4338ca); }
+.ws-style-score__text { font-size: 10.5px; font-weight: 600; color: var(--muted, #71717a); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ── 编辑器（与新建提示词同一套 sd- 结构，滚动在 .sd-content-panel 内） ── */
+#wsStyleBody { padding: 0; height: 100%; overflow: hidden; color: var(--ink, #111113); }
+.ws-style-readiness {
+    margin-top: 12px; padding: 11px 13px;
+    border: 1px solid #e5e6eb; border-radius: 14px; background: #fafafb;
+}
+.ws-style-readiness .ws-style-score { margin-top: 0; }
+.ws-style-readiness .ws-style-score__text { font-size: 12px; color: var(--ink, #111113); }
+.ws-style-tips { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; font-size: 11.5px; color: var(--muted, #71717a); }
+.ws-style-tips span::before { content: "· "; color: var(--subtle, #a1a1aa); }
+.ws-style-tips .is-done { color: #16a34a; }
+.ws-style-tips .is-done::before { content: "✓ "; }
+.ws-style-ref-count {
+    margin-left: 8px; padding: 2px 8px; border-radius: 999px;
+    background: #eef0f3; color: var(--muted, #71717a);
+    font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ws-style-ref-count.is-ok { background: #dcfce7; color: #166534; }
+.ws-style-dots { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-height: 17px; }
+.ws-style-dot { width: 17px; height: 17px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(17,17,19,.14); box-shadow: inset 0 0 0 1.5px #fff; }
+.ws-style-dots__empty { font-size: 11px; color: var(--subtle, #a1a1aa); }
+.ws-style-checks { display: flex; flex-wrap: wrap; gap: 7px; }
+.ws-style-check {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 12px; height: 30px; border-radius: 999px;
+    border: 1px solid var(--border, #e6e6e9); background: #fff;
+    color: var(--muted, #71717a); font-size: 12px; font-weight: 550; cursor: pointer;
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.ws-style-check:hover { border-color: #c9ccd4; color: var(--ink, #111113); }
+.ws-style-check input { accent-color: var(--ink, #111113); width: 14px; height: 14px; margin: 0; cursor: pointer; }
+.ws-style-check:has(input:checked) { background: var(--ink, #111113); border-color: var(--ink, #111113); color: #fff; }
+.ws-style-check:has(input:checked) input { accent-color: #fff; }
+.ws-style-check:has(input:focus-visible) { outline: 2px solid var(--ink, #111113); outline-offset: 1px; }
+.ws-style-paste-box { min-height: 120px; line-height: 1.6; }
+.ws-style-paste-actions { margin-top: 10px; }
+.ws-style-paste-status { font-size: 12px; color: var(--muted, #71717a); }
+.ws-style-paste-status.is-ok { color: #15803d; font-weight: 600; }
+.ws-style-paste-box:focus { border-color: var(--ink, #111113); box-shadow: 0 0 0 3px rgba(17,17,19,.08); }
+
+/* ── 输入栏 @ 联想里的风格项 ─────────────────────────────────── */
+.aib-ref-menu__styles { margin-top: 2px; }
+.aib-ref-menu__style-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 10px; border-radius: 10px; cursor: pointer;
+}
+.aib-ref-menu__style-item:hover,
+.aib-ref-menu__style-item--highlighted { background: var(--surface-soft, #f4f4f5); }
+.aib-ref-menu__style-item--highlighted { box-shadow: inset 2px 0 0 var(--ink, #111113); }
+.aib-ref-menu__style-name { font-weight: 650; font-size: 12.5px; color: var(--ink, #111113); }
+.aib-ref-menu__style-meta { font-size: 11px; color: var(--muted, #71717a); margin-left: auto; white-space: nowrap; }
