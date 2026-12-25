@@ -1,5 +1,7 @@
 ﻿# Actum 一键启动包
 
+**官方网站：[https://actum-portable.vercel.app](https://actum-portable.vercel.app)**
+
 面向 AI 智能体和编辑助手的开源 MCP 图片管理器，做 Windows 一键便携版。
 
 像喜鹊一样收藏、打标、评分和搜索图片。
