@@ -5,7 +5,7 @@
 像喜鹊一样收藏、打标、评分和搜索图片。
 
 <div align="center">
-  <img src="assets/actum_empty_ui.png" alt="Actum 界面预览" width="900" />
+  <img src="assets/actum_ui_empty_clean.png" alt="Actum 界面预览" width="900" />
 </div>
 
 当前版本：见根目录 [`version.txt`](version.txt)。下载最新版请到 [Releases](https://github.com/nhamvi068-art/Actum-portable/releases)。
