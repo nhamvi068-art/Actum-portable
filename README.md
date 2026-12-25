@@ -1,11 +1,11 @@
-# Actum 一键启动包
+﻿# Actum 一键启动包
 
 面向 AI 智能体和编辑助手的开源 MCP 图片管理器，做 Windows 一键便携版。
 
 像喜鹊一样收藏、打标、评分和搜索图片。
 
 <div align="center">
-  <img src="assets/actum_ui.png" alt="Actum 界面预览" width="900" />
+  <img src="assets/actum_empty_ui.png" alt="Actum 界面预览" width="900" />
 </div>
 
 当前版本：见根目录 [`version.txt`](version.txt)。下载最新版请到 [Releases](https://github.com/nhamvi068-art/Actum-portable/releases)。
