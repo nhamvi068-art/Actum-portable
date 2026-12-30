@@ -195,8 +195,48 @@
         ui.write(VIEW_KEY, view === 'list' ? 'list' : 'grid');
     }
 
+    /* The library switcher — 「提示词 / 指令」 — sits on its own row
+       below the toolbar. Two plain segments on a quiet track, the
+       same capsule family as 进行中 / 已归档. */
+    const LIB_KEY = 'prompts.library';
+
+    /** Read which library the user left the panel on. */
+    function readLibrary() {
+        const ui = window.MagpieUiState;
+        if (!ui || typeof ui.read !== 'function') return 'prompts';
+        return ui.read(LIB_KEY, 'prompts') === 'instructions'
+            ? 'instructions' : 'prompts';
+    }
+
+    /** Remember which library the user is on. */
+    function saveLibrary(library) {
+        const ui = window.MagpieUiState;
+        if (!ui || typeof ui.write !== 'function') return;
+        ui.write(LIB_KEY, library === 'instructions' ? 'instructions' : 'prompts');
+    }
+
+    /** Is the panel currently showing the instruction library? */
+    function isInstructionLibrary() {
+        return STATE.library === 'instructions';
+    }
+
+    /** The category stored on a new scheme in the current library. */
+    function currentCategory() {
+        return isInstructionLibrary() ? 'instruction' : 'image';
+    }
+
+    /** The nouns that follow the active library. */
+    function libraryNouns() {
+        return isInstructionLibrary()
+            ? { single: '指令', section: '指令预设库', search: '搜索标题、指令内容...' }
+            : { single: '提示词', section: '提示词预设库', search: '搜索标题、提示词文案...' };
+    }
+
     /** The panel's own state. */
     const STATE = {
+        // Which half of the 「提示词 / 指令」 switcher is active.
+        // Restored in ``init()`` (ui-state.js loads after this file).
+        library: 'prompts',
         // What the user is searching for.
         search: '',
         // The category the chips are on — 'all' shows every scheme.
@@ -225,26 +265,32 @@
     function panelItems() {
         const s = store();
         if (!s) return [];
+        const instruction = isInstructionLibrary();
         if (STATE.scope === 'archived' && typeof s.archivedWithMeta === 'function') {
-            return s.archivedWithMeta();
+            return s.archivedWithMeta().filter((item) =>
+                (item.category === 'instruction') === instruction);
         }
-        if (typeof s.activeWithMeta === 'function') return s.activeWithMeta();
-        const items = typeof s.favoritesWithMeta === 'function'
-            ? s.favoritesWithMeta()
-            : s.favorites();
-        return items;
+        const items = typeof s.activeWithMeta === 'function'
+            ? s.activeWithMeta()
+            : (typeof s.favoritesWithMeta === 'function'
+                ? s.favoritesWithMeta()
+                : s.favorites());
+        return items.filter((item) =>
+            (item.category === 'instruction') === instruction);
     }
 
     /** How many schemes sit behind each half of the capsule. */
     function scopeCounts() {
         const s = store();
+        const instruction = isInstructionLibrary();
         const active = s && typeof s.activeWithMeta === 'function'
-            ? s.activeWithMeta().length
-            : (s && typeof s.favorites === 'function' ? s.favorites().length : 0);
+            ? s.activeWithMeta() : (s && typeof s.favorites === 'function' ? s.favorites() : []);
         const archived = s && typeof s.archivedWithMeta === 'function'
-            ? s.archivedWithMeta().length
-            : 0;
-        return { active: active, archived: archived };
+            ? s.archivedWithMeta() : [];
+        return {
+            active: active.filter((item) => (item.category === 'instruction') === instruction).length,
+            archived: archived.filter((item) => (item.category === 'instruction') === instruction).length,
+        };
     }
 
     /**
@@ -337,14 +383,15 @@
               '<path d="M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/>' +
               '<path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>';
         const archived = STATE.scope === 'archived';
+        const noun = libraryNouns().single;
         const title = searching
-            ? '没有匹配的提示词'
-            : (archived ? '还没有已归档的提示词' : '还没有收藏的提示词');
+            ? '没有匹配的' + noun
+            : (archived ? '还没有已归档的' + noun : '还没有收藏的' + noun);
         const hint = searching
             ? '换个关键词，或切回「进行中」试试。'
             : (archived
-                ? '在「进行中」里点归档按钮，提示词就会收进这里。'
-                : '点上面的「新建提示词」，保存第一条方案。');
+                ? '在「进行中」里点归档按钮，' + noun + '就会收进这里。'
+                : '点上面的「新建' + noun + '」，保存第一条' + noun + '。');
         return '<div class="ws-empty">' +
             '<span class="ws-empty__icon">' + icon + '</span>' +
             '<span class="ws-empty__title">' + title + '</span>' +
@@ -397,6 +444,7 @@
         if (!host) return;
         const items = visibleItems();
         const searching = !!String(STATE.search || '').trim();
+        const nouns = libraryNouns();
 
         // The panel is rebuilt from scratch, so the search field's focus
         // has to be carried over — otherwise the user is typing into a
@@ -423,14 +471,14 @@
             '<button type="button" class="ws-btn-primary" data-ws-new-prompt>' +
             '<span class="ws-btn-primary-icon">' +
             '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m8-8H4"/></svg>' +
-            '</span><span>新建提示词</span></button>' +
+            '</span><span>新建' + nouns.single + '</span></button>' +
             '<div class="ws-search-wrap ws-pt-search">' +
             '<svg class="ws-search-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" ' +
             'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
             '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>' +
             '<input class="ws-search-input' + (STATE.search ? ' ws-search-input--clear' : '') + '" ' +
             'id="wsPromptSearch" type="text" ' +
-            'placeholder="搜索标题、提示词文案..." value="' + esc(STATE.search || '') + '" />' +
+            'placeholder="' + nouns.search + '" value="' + esc(STATE.search || '') + '" />' +
             (STATE.search
                 ? '<button class="ws-pt-search__clear" data-ws-clear-search title="清空搜索" ' +
                   'aria-label="清空搜索">' +
@@ -476,9 +524,20 @@
             '</div>' +
             '</div>' +
 
+            // ── 库切换：「提示词 / 指令」 ────────────────────────
+            // 两个库共用同一套预设存储，只按 category 分开显示。
+            '<div class="ws-pt-library">' +
+            '<button type="button" class="ws-pt-library__btn' +
+            (!isInstructionLibrary() ? ' active' : '') +
+            '" data-ws-library="prompts">提示词</button>' +
+            '<button type="button" class="ws-pt-library__btn' +
+            (isInstructionLibrary() ? ' active' : '') +
+            '" data-ws-library="instructions">指令</button>' +
+            '</div>' +
+
             // ── 分组头：标题 + 进行中 / 已归档 胶囊 ───────────────────
             '<div class="ws-pt-section">' +
-            '<span class="ws-pt-section__title">提示词预设库</span>' +
+            '<span class="ws-pt-section__title">' + nouns.section + '</span>' +
             scopeSegmentHtml() +
             '</div>' +
 
@@ -565,6 +624,20 @@
     }
 
     function bindPanel(host) {
+        host.querySelectorAll('[data-ws-library]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const library = button.dataset.wsLibrary === 'instructions'
+                    ? 'instructions' : 'prompts';
+                if (STATE.library === library) return;
+                STATE.library = library;
+                saveLibrary(library);
+                STATE.scope = 'active';
+                STATE.search = '';
+                STATE.category = 'all';
+                renderPanel();
+            });
+        });
+
         host.querySelectorAll('[data-ws-new-prompt]').forEach((newButton) => {
             newButton.addEventListener('click', () => openEditor(null));
         });
@@ -1217,6 +1290,9 @@
         winbox: null,
         // The scheme being edited. ``null`` means a new one.
         id: null,
+        // 'image' (or another prompt category) vs 'instruction'.
+        // Instructions are plain text fragments — no picture slots.
+        category: 'image',
         title: '',
         content: '',
         // The three pictures. A picture the user just picked is a data
@@ -1259,7 +1335,8 @@
         const compact = window.innerWidth < 1100;
         return {
             id: 'magpie-prompt-editor-window',
-            title: EDITOR.id ? '编辑提示词' : '新建提示词',
+            title: EDITOR.id ? '编辑提示词'
+                : (EDITOR.category === 'instruction' ? '新建指令' : '新建提示词'),
             width: compact ? '96%' : 880,
             height: compact ? '90%' : 660,
             minwidth: compact ? 320 : 720,
@@ -1309,7 +1386,8 @@
             esc((EDITOR.title || '?').charAt(0) || '?') + '</span>' +
             '<div>' +
             '<h3 class="sd-section-title">' +
-            esc(EDITOR.id ? (EDITOR.title || '编辑提示词') : '新建提示词方案') + '</h3>' +
+            esc(EDITOR.id ? (EDITOR.title || '编辑提示词')
+                : (EDITOR.category === 'instruction' ? '新建指令方案' : '新建提示词方案')) + '</h3>' +
             '<div class="sd-inline-meta"><span>我的收藏预设</span>' +
             '<span>与工作区「提示词」和底部输入栏实时同步</span></div>' +
             '</div></div>' +
@@ -1653,6 +1731,7 @@
             const payload = {
                 title: title,
                 content: content,
+                category: EDITOR.category,
                 // A saved scheme is a favorite — the composer shows it
                 // under 「我的收藏」, and so does the workspace panel.
                 favorite: true,
@@ -1672,27 +1751,40 @@
             // 这张卡自己拥有的图片 —— 服务端靠它决定删卡片时能删哪些图。
             if (ownImages.length) payload.ownImages = ownImages;
 
+            let saved = null;
             if (EDITOR.id) {
-                await s.update(EDITOR.id, payload);
+                saved = await s.update(EDITOR.id, payload);
             } else {
                 // 新建的方案：没选图的槽位直接是空的。
                 SLOTS.forEach((slot) => {
                     const key = slot.key + 'ImageId';
                     if (payload[key] === undefined) payload[key] = ids[slot.key];
                 });
-                await s.add(content, 'image', Object.assign({}, payload, {
+                saved = await s.add(content, EDITOR.category, Object.assign({}, payload, {
                     // 新建必须真的新增：同标题/同文案不能把旧卡覆盖掉。
                     createOnly: true,
                 }));
             }
 
+            // 分类不能被静默改掉 —— 旧后端不认识 'instruction' 时会把它
+            // 降级成 'image' 存下来，用户就看到「新建的指令跑去了提示词
+            // 里、指令页是空的」。保存后核对一遍服务端回的分类，不一致
+            // 就按新建时选的分类纠正一次。
+            if (saved && saved.id && saved.category !== EDITOR.category &&
+                typeof s.update === 'function') {
+                await s.update(saved.id, { category: EDITOR.category });
+            }
+
             // 保存成功后让新卡立刻可见 —— 搜索或分类筛选会把它藏起来，
             // 用户就会看到「已保存」但列表没变化。
+            STATE.library = EDITOR.category === 'instruction' ? 'instructions' : 'prompts';
             STATE.scope = 'active';
             STATE.search = '';
             STATE.category = 'all';
 
-            reportOk(EDITOR.id ? '提示词已更新' : '提示词已保存');
+            reportOk(EDITOR.category === 'instruction'
+                ? (EDITOR.id ? '指令已更新' : '指令已保存')
+                : (EDITOR.id ? '提示词已更新' : '提示词已保存'));
             closeEditor();
         } catch (err) {
             reportError('保存失败', err);
@@ -1707,6 +1799,7 @@
         if (wb && wb.window && wb.window.isConnected) wb.close();
         EDITOR.winbox = null;
         EDITOR.id = null;
+        EDITOR.category = 'image';
         EDITOR.title = '';
         EDITOR.content = '';
         EDITOR.ref1 = '';
@@ -1739,6 +1832,8 @@
         }
         EDITOR.changed = {};
         EDITOR.galleryPicked = {};
+        EDITOR.category = scheme && scheme.category === 'instruction'
+            ? 'instruction' : currentCategory();
         if (scheme) {
             EDITOR.id = scheme.id;
             EDITOR.title = scheme.title || '';
@@ -1788,6 +1883,10 @@
     /**
      * Write the schemes to a file.
      *
+     * Both halves of the panel go together — prompts and instructions
+     * live in the same library, so one export carries both (including
+     * archived ones), with each record's ``category`` preserved.
+     *
      * The cover is fetched from the library and inlined as a data URL,
      * so the file is self-contained — no picture is left behind on the
      * machine it came from.
@@ -1795,9 +1894,13 @@
     async function exportPrompts() {
         const s = store();
         if (!s) return;
-        const items = panelItems();
+        // favoritesWithMeta() is the full saved-library view (active +
+        // archived, prompts + instructions); fall back to panelItems()
+        // for minimal stubs that only implement the panel accessors.
+        const items = typeof s.favoritesWithMeta === 'function'
+            ? s.favoritesWithMeta() : panelItems();
         if (!items.length) {
-            reportOk('没有可导出的提示词');
+            reportOk('没有可导出的提示词或指令');
             return;
         }
 
@@ -1856,7 +1959,7 @@
         // The URL is revoked on the next tick — revoking it right away
         // can cancel the download in some browsers.
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        reportOk('已导出 ' + records.length + ' 条提示词');
+        reportOk('已导出 ' + records.length + ' 条提示词/指令');
     }
 
     /** A file name stamp — 2026-11-10-1345. */
@@ -1913,7 +2016,7 @@
 
         const records = normalizeImport(payload);
         if (!records.length) {
-            reportError('导入失败', '文件里没有提示词');
+            reportError('导入失败', '文件里没有提示词或指令');
             return;
         }
 
@@ -1962,13 +2065,28 @@
                 return;
             }
         }
-        reportOk('已导入 ' + imported + ' 条提示词');
+        reportOk('已导入 ' + imported + ' 条提示词/指令');
     }
 
-    /** The prompt list of an imported file, whatever shape it came in. */
+    /**
+     * The prompt/instruction list of an imported file, whatever shape it
+     * came in. A file may also carry instructions under ``instructions``.
+     */
     function normalizeImport(payload) {
         if (Array.isArray(payload)) return payload;
-        if (payload && Array.isArray(payload.prompts)) return payload.prompts;
+        if (payload && Array.isArray(payload.prompts)) {
+            const list = payload.prompts.slice();
+            if (Array.isArray(payload.instructions)) {
+                payload.instructions.forEach((item) => {
+                    if (item && !item.category) {
+                        list.push(Object.assign({}, item, { category: 'instruction' }));
+                    } else {
+                        list.push(item);
+                    }
+                });
+            }
+            return list;
+        }
         if (payload && Array.isArray(payload.items)) return payload.items;
         if (payload && typeof payload.content === 'string') return [payload];
         return [];
@@ -2030,7 +2148,8 @@
     }
 
     function init() {
-        // 恢复上次选择的排布方式 —— 刷新之后还是紧凑列表。
+        // 恢复上次选择的库与排布方式 —— 刷新之后还是原样。
+        STATE.library = readLibrary();
         STATE.view = readView();
         renderPanel();
         subscribe();
@@ -2052,6 +2171,7 @@
         renderPanel: renderPanel,
         renderList: renderPromptList,
         items: panelItems,
+        library: isInstructionLibrary,
         exportPrompts: exportPrompts,
         importPrompts: importPrompts,
         // 把一张卡填进输入栏：文案 + 参考图。测试也用它。

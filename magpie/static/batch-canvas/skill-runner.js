@@ -501,43 +501,104 @@ window.MagpieBatchCanvasParts.push(
         const composerStopBtn = host.querySelector('#bcSkillComposerStop');
         const composerInput = host.querySelector('#bcSkillInput');
         const head = host.querySelector('#bcSkillThinkingHead');
+        const newChatBtn = host.querySelector('#bcSkillNewChat');
+        const historyBtn = host.querySelector('#bcSkillHistoryBtn');
+        const historyBox = host.querySelector('#bcSkillHistory');
+        const appendToggle = host.querySelector('#bcSkillAppend');
 
         if (composerInput) {
+            // 草稿回填每次绑定都要做 —— 节点被复用/重画时不能靠
+            // 「第一次绑定才填」，否则重画后输入框会空掉刚打的字。
             composerInput.value = State.skillInput || '';
-            composerInput.addEventListener('input', () => {
-                State.skillInput = composerInput.value || '';
-                // 打字**就地**开关生成按钮 —— 不选 Skill 时写了文字需求
-                // 就得能点，不必为了亮按钮去触发一次整区重画。
-                if (generateBtn) {
-                    const hasRequirement =
-                        !!String(State.skillInput || '').trim();
-                    const hasImages =
-                        !!(mainImageId() || poolRefs().length);
-                    generateBtn.disabled = !!State.skillBusy
-                        || !(hasRequirement
-                            || (State.skillName && hasImages));
-                }
-            });
-            composerInput.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    if (generateBtn && !generateBtn.disabled) {
-                        skillGenerate(generateBtn);
+            if (!composerInput._bcBound) {
+                composerInput._bcBound = true;
+                composerInput.addEventListener('input', () => {
+                    State.skillInput = composerInput.value || '';
+                    // 打字**就地**开关生成按钮 —— 不选 Skill 时写了文字需求
+                    // 就得能点，不必为了亮按钮去触发一次整区重画。
+                    // 每次实时查当前节点，避免闭包里拿到已换掉的旧按钮。
+                    const btnNow = host.querySelector('#bcSkillGenerate');
+                    if (btnNow) {
+                        btnNow.disabled = !!State.skillBusy
+                            || !String(State.skillInput || '').trim();
                     }
-                }
-            });
+                });
+                composerInput.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                        event.preventDefault();
+                        const btnNow = host.querySelector('#bcSkillGenerate');
+                        if (btnNow && !btnNow.disabled) {
+                            skillGenerate(btnNow);
+                        }
+                    }
+                });
+            }
         }
-        if (composerStopBtn) {
+        if (composerStopBtn && !composerStopBtn._bcBound) {
+            composerStopBtn._bcBound = true;
             composerStopBtn.addEventListener('click', stopSkillGenerate);
         }
+        if (newChatBtn && !newChatBtn._bcBound) {
+            newChatBtn._bcBound = true;
+            newChatBtn.addEventListener('click', newSkillChat);
+        }
+        if (historyBtn && !historyBtn._bcBound) {
+            historyBtn._bcBound = true;
+            historyBtn.addEventListener('click', toggleSkillHistory);
+        }
+        if (historyBox && !historyBox._bcBound) {
+            historyBox._bcBound = true;
+            historyBox.addEventListener('click', (event) => {
+                const delOk = event.target.closest
+                    ? event.target.closest('[data-skill-history-del-confirm]') : null;
+                if (delOk) {
+                    event.stopPropagation();
+                    deleteSkillSession(
+                        delOk.getAttribute('data-skill-history-del-confirm'));
+                    return;
+                }
+                const delCancel = event.target.closest
+                    ? event.target.closest('[data-skill-history-del-cancel]') : null;
+                if (delCancel) {
+                    event.stopPropagation();
+                    State.skillHistoryConfirmId = '';
+                    scheduleRender(['prompt']);
+                    return;
+                }
+                const delBtn = event.target.closest
+                    ? event.target.closest('[data-skill-history-del]') : null;
+                if (delBtn) {
+                    event.stopPropagation();
+                    askDeleteSkillSession(
+                        delBtn.getAttribute('data-skill-history-del'));
+                    return;
+                }
+                const row = event.target.closest
+                    ? event.target.closest('[data-skill-history-open]') : null;
+                if (row) {
+                    switchSkillSession(
+                        row.getAttribute('data-skill-history-open'));
+                }
+            });
+        }
+        if (appendToggle && !appendToggle._bcBound) {
+            appendToggle._bcBound = true;
+            appendToggle.addEventListener('change', () => {
+                State.skillMode = appendToggle.checked ? 'append' : 'replace';
+                scheduleRender(['prompt']);
+            });
+        }
 
-        if (generateBtn) {
+        if (generateBtn && !generateBtn._bcBound) {
+            generateBtn._bcBound = true;
             generateBtn.addEventListener('click', () => skillGenerate(generateBtn));
         }
-        if (stopBtn) {
+        if (stopBtn && !stopBtn._bcBound) {
+            stopBtn._bcBound = true;
             stopBtn.addEventListener('click', stopSkillGenerate);
         }
-        if (head) {
+        if (head && !head._bcBound) {
+            head._bcBound = true;
             head.addEventListener('click', () => {
                 State.skillThinkingOpen = !State.skillThinkingOpen;
                 scheduleRender();
@@ -549,6 +610,14 @@ window.MagpieBatchCanvasParts.push(
             document.addEventListener('input', onSkillMenuInput, true);
             document.addEventListener('keydown', onSkillMenuKeydown, true);
         }
+        if (!skillHistoryDocBound
+                && typeof document.addEventListener === 'function') {
+            skillHistoryDocBound = true;
+            document.addEventListener('pointerdown',
+                onSkillHistoryDocDown, true);
+            document.addEventListener('keydown',
+                onSkillHistoryKeydown, true);
+        }
         if (!skillMenuPosBound && typeof window.addEventListener === 'function') {
             skillMenuPosBound = true;
             window.addEventListener('resize', onSkillMenuReposition);
@@ -557,285 +626,538 @@ window.MagpieBatchCanvasParts.push(
         if (State.skillMenuOpen) placeSkillMenu();
     }
 
-    function stopSkillGenerate() {
-        const stream = State._skillStream;
-        State._skillStream = null;
-        if (stream && typeof stream.abort === 'function') stream.abort();
-        State.skillBusy = false;
-        scheduleRender();
-    }
-
     /**
-     * 把 SSE 文本流按 ``event: chat`` 帧拆出来，逐条回调。
+     * 发送一条追问（首轮即「生成并裂变」）。
      *
-     * 与 ``chat-stream.js`` 里的解析保持一致：``reasoning.delta`` 进
-     * 思考过程，``message.delta`` 进正文预览，``canvas.cards`` 表示
-     * 服务端已经把提示词裂变落库，``agent.error`` 表示失败。
-     */
-    function parseSkillSse(buffer, onEvent) {
-        let rest = buffer;
-        let index = rest.indexOf('\n\n');
-        while (index !== -1) {
-            const frame = rest.slice(0, index);
-            rest = rest.slice(index + 2);
-            let data = '';
-            frame.split('\n').forEach((line) => {
-                if (line.indexOf('data: ') === 0) data += line.slice(6);
-            });
-            if (data) {
-                try { onEvent(JSON.parse(data)); } catch (err) {}
-            }
-            index = rest.indexOf('\n\n');
-        }
-        return rest;
-    }
-
-    function stopSkillTimer() {
-        if (State._skillTimer) {
-            window.clearInterval(State._skillTimer);
-            State._skillTimer = null;
-        }
-    }
-
-    /** 开始实时秒表 —— 和图库助手 ActivityRow 一样每 500ms 刷一次。 */
-    function startSkillTimer() {
-        stopSkillTimer();
-        State.skillStartedAt = Date.now();
-        State.skillElapsedMs = 0;
-        State._skillTimer = window.setInterval(() => {
-            const elapsed = document.querySelector(
-                '#batchCanvas .bc-skill-stream__elapsed');
-            if (elapsed) elapsed.textContent = skillElapsedText();
-        }, 500);
-    }
-
-    function finishSkillTimer() {
-        stopSkillTimer();
-        if (State.skillStartedAt) {
-            State.skillElapsedMs = Date.now() - State.skillStartedAt;
-        }
-    }
-
-    /**
-     * 就地刷新流式区域 —— 不重画提示词面板，避免把用户正在编辑的
-     * textarea 冲掉，也不必「关掉再展开」才能看到新增量。
-     *
-     * 首次增量时如果流式节点还没建出来（例如还没触发过 scheduleRender），
-     * 才补一次整区渲染把骨架建起来。
-     */
-    function paintSkillStream() {
-        const host = document.getElementById('batchCanvas');
-        if (!host) return;
-        let box = host.querySelector('#bcSkillStream');
-        if (!box) {
-            scheduleRender(['prompt']);
-            box = host.querySelector('#bcSkillStream');
-            if (!box) return;
-        }
-        if (State.skillBusy) box.classList.add('is-live');
-        else box.classList.remove('is-live');
-        const head = box.querySelector('#bcSkillThinkingHead');
-        if (head) {
-            head.classList.toggle('is-live', State.skillBusy);
-            const dot = head.querySelector('.bc-skill-stream__dot');
-            if (dot) dot.classList.toggle('is-running', State.skillBusy);
-            const label = head.querySelector('.bc-skill-stream__label');
-            if (label) {
-                label.textContent = State.skillBusy
-                    ? (State.skillThinking ? '思考中…' : '等待模型响应…')
-                    : (State.skillThinking ? '已思考' : '生成过程');
-            }
-            const elapsed = head.querySelector('.bc-skill-stream__elapsed');
-            if (elapsed) elapsed.textContent = skillElapsedText();
-            const arrow = head.querySelector('.bc-skill-stream__arrow');
-            if (arrow) arrow.textContent = State.skillThinkingOpen ? '▾' : '▸';
-        }
-        const body = box.querySelector('.bc-skill-stream__body');
-        if (body) {
-            const thinking = body.querySelector('.bc-skill-stream__thinking');
-            if (thinking) thinking.textContent = State.skillThinking || '';
-            const preview = body.querySelector('.bc-skill-stream__preview');
-            if (preview) preview.textContent = State.skillPreview || '';
-        }
-    }
-
-    /**
-     * 点「生成并裂变」：
-     *   1. 确认追加还是替换（画布已有卡片时）；
-     *   2. 带上主图 + 参考图池全部图片 + Skill 名 + 输入框草稿，
-     *      调流式接口；
-     *   3. 实时就地刷思考过程 / 正文预览 / 思考耗时；
-     *   4. 收到 ``canvas.cards`` 或 ``agent.end`` 后 loadCanvas，
-     *      卡片自动出现。
+     * 复用图库助手的 chat_sessions 会话 + SSE 流：
+     *   1. 确保画布已绑定会话（POST /text-session）；
+     *   2. POST /api/chat/sessions/{sid}/messages，带上整池图片、需求、
+     *      mode 与 submissionId（防连点双发）；
+     *   3. MagpieChatStream 处理 seq 去重 / 精确续传 / turn.persisted；
+     *   4. 服务端回合结束后裂变落卡并发 canvas.cards，前端刷新画布。
      */
     function skillGenerate(button) {
         if (State.skillBusy) return;
-        const skillName = State.skillName;
-        const main = mainImageId();
-        // Skill 生成要看**整池**参考图（人物/调性/卖点/旧兼容图全部一起
-        // 多模态发给文本模型），不能因为某人取消勾选就漏掉素材。
-        normalizePoolSlotTypes();
-        const refs = poolRefs();
-        const requirementText = String(State.skillInput || '').trim();
-        // Skill **可不选** —— 有文字需求就能直接发，纯文字（没图）
-        // 也行；既没选 Skill、文字需求栏又空着，才无可生成。
-        if (!skillName && !requirementText) {
-            toast('填写文字需求，或先选一个 Skill', 'error');
+        const text = String(State.skillInput || '').trim();
+        if (!text) {
+            toast('填写文字需求，或从「我的指令」挑一条', 'error');
             return;
         }
-        if (!main && !refs.length && !requirementText) {
-            toast('先给画布上传或选择基准主图 / 参考图，或填写文字需求', 'error');
+        const canvasId = State.canvasId;
+        if (!canvasId) {
+            toast('画布还没准备好，稍后再试', 'error');
             return;
         }
+        State.skillInput = '';
         State.skillBusy = true;
         State.skillThinking = '';
         State.skillPreview = '';
         State.skillError = '';
         State.skillThinkingOpen = true;
-        let skillCanvasId = State.canvasId;
         startSkillTimer();
         closeSkillMenu();
-        if (button) {
-            button.disabled = true;
-            button.textContent = '生成中…';
-        }
-        scheduleRender();
+        if (button) button.disabled = true;
+        const submissionId = uuid();
+        const mode = State.skillMode === 'append' ? 'append' : 'replace';
+        State.skillMessages = (State.skillMessages || []).concat([
+            { role: 'user', text: text, status: 'completed' },
+            { role: 'assistant', text: '', reasoning: '',
+              status: 'generating', turnId: '' },
+        ]);
+        scheduleRender(['prompt']);
 
-        return chooseFissionMode().then((mode) => {
-            if (!mode) {
+        ensureSkillSession(false)
+            .then((sid) => api(
+                '/api/chat/sessions/' + encodeURIComponent(sid) + '/messages', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        text: text,
+                        images: skillPoolImages(),
+                        skills: [],
+                        mode: mode,
+                        submissionId: submissionId,
+                        agentName: 'batch-canvas',
+                    }),
+                }))
+            .then((data) => {
+                if (!data) throw new Error('发送失败');
+                if (data.duplicate) {
+                    return bindSkillSession({ id: canvasId });
+                }
+                const turnId = data.turnId || '';
+                State.skillTurnId = turnId;
+                const assistant = State.skillMessages.find((m) =>
+                    m.role === 'assistant' && !m.turnId);
+                if (assistant) assistant.turnId = turnId;
+                if (State.skillStream && turnId) {
+                    State.skillStream.setActiveTurn(turnId);
+                }
+                State.skillBusy = false;
+                paintSkillStream();
+                return null;
+            })
+            .catch((err) => {
                 State.skillBusy = false;
                 finishSkillTimer();
-                scheduleRender();
+                State.skillError = (err && err.message) || '发送失败';
+                const last = State.skillMessages[State.skillMessages.length - 1];
+                if (last && last.role === 'assistant') {
+                    last.status = 'error';
+                    last.error = State.skillError;
+                } else {
+                    State.skillMessages.push({
+                        role: 'system', text: State.skillError, status: 'error',
+                    });
+                }
+                toast(State.skillError, 'error');
+                paintSkillStream();
+                scheduleRender(['prompt']);
+            });
+    }
+
+    /** 停止生成 —— 走 chat 的 /stop，不断 SSE 连接。 */
+    function stopSkillGenerate() {
+        const sid = State.skillSessionId;
+        if (sid) {
+            api('/api/chat/sessions/' + encodeURIComponent(sid) + '/stop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}',
+            }).catch(() => {});
+        }
+        State.skillBusy = false;
+        finishSkillTimer();
+        paintSkillStream();
+        scheduleRender(['prompt']);
+    }
+
+
+    /** 拉这张画布的文本生成历史会话列表（新建对话的旧会话都在这里）。 */
+    function loadSkillHistory() {
+        if (!State.canvasId) return Promise.resolve(State.skillSessions || []);
+        State.skillHistoryLoading = true;
+        return api('/api/batch/canvases/' +
+            encodeURIComponent(State.canvasId) + '/text-sessions')
+            .then((data) => {
+                State.skillHistoryLoading = false;
+                if (!data) return State.skillSessions || [];
+                State.skillSessions = data.sessions || [];
+                return State.skillSessions;
+            })
+            .catch(() => {
+                State.skillHistoryLoading = false;
+                return State.skillSessions || [];
+            });
+    }
+
+    /** 展开 / 收起历史下拉菜单 —— 展开时总是现拉一次，列表不吃过期缓存。 */
+    function toggleSkillHistory() {
+        if (State.skillBusy) return;
+        State.skillHistoryOpen = !State.skillHistoryOpen;
+        if (!State.skillHistoryOpen) {
+            State.skillHistoryConfirmId = '';
+            scheduleRender(['prompt']);
+            return;
+        }
+        loadSkillHistory().then(() => scheduleRender(['prompt']));
+        scheduleRender(['prompt']);
+    }
+
+    /** 切回一条历史对话：先让画布改绑，再回填它的消息。 */
+    function switchSkillSession(sid) {
+        if (!sid || State.skillBusy || sid === State.skillSessionId) {
+            State.skillHistoryOpen = false;
+            scheduleRender(['prompt']);
+            return Promise.resolve(null);
+        }
+        return api('/api/batch/canvases/' +
+            encodeURIComponent(State.canvasId) + '/text-session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId: sid }),
+            }).then(() => {
+                if (State.canvas) State.canvas.chatSessionId = sid;
+                State.skillHistoryOpen = false;
+                State.skillHistoryConfirmId = '';
+                return bindSkillSession({
+                    id: State.canvasId, chatSessionId: sid,
+                });
+            }).then(() => loadSkillHistory())
+            .then(() => scheduleRender(['prompt']))
+            .catch((err) => {
+                toast((err && err.message) || '切换对话失败', 'error');
+                scheduleRender(['prompt']);
+            });
+    }
+
+    /** 删除先就地确认（和图库助手一致）：第一下只换成 ✓/✕。 */
+    function askDeleteSkillSession(sid) {
+        if (!sid || State.skillBusy) return;
+        State.skillHistoryConfirmId = sid;
+        scheduleRender(['prompt']);
+    }
+
+    let skillHistoryDocBound = false;
+
+    /** 收起历史下拉（点外面 / Esc）。 */
+    function closeSkillHistory() {
+        if (!State.skillHistoryOpen) return;
+        State.skillHistoryOpen = false;
+        State.skillHistoryConfirmId = '';
+        scheduleRender(['prompt']);
+    }
+
+    function onSkillHistoryDocDown(event) {
+        if (!State.skillHistoryOpen) return;
+        const t = event.target;
+        const inside = t && t.closest
+            ? t.closest('#bcSkillHistory, #bcSkillHistoryBtn') : null;
+        if (!inside) closeSkillHistory();
+    }
+
+    function onSkillHistoryKeydown(event) {
+        if (!State.skillHistoryOpen || event.key !== 'Escape') return;
+        if (State.skillHistoryConfirmId) {
+            State.skillHistoryConfirmId = '';
+            scheduleRender(['prompt']);
+            return;
+        }
+        closeSkillHistory();
+    }
+
+    /** 删一条历史对话；删的是当前对话时自动切到下一条，没有就清空。 */
+    function deleteSkillSession(sid) {
+        if (!sid || State.skillBusy) return Promise.resolve(null);
+        const wasCurrent = sid === State.skillSessionId;
+        State.skillHistoryConfirmId = '';
+        return api('/api/chat/sessions/' + encodeURIComponent(sid), {
+            method: 'DELETE',
+        }).then(() => loadSkillHistory()).then(() => {
+            const rest = State.skillSessions || [];
+            if (!wasCurrent) {
+                scheduleRender(['prompt']);
                 return null;
             }
-            return ensureCanvas().then((canvasId) => {
-                skillCanvasId = canvasId;
-                const controller = typeof AbortController === 'function'
-                    ? new AbortController() : null;
-                State._skillStream = controller;
-                const body = {
-                    skills: skillName ? [skillName] : [],
-                    mode: mode,
-                    requirement: (State.skillInput || '').trim(),
-                    globalPrompt: (State.globalPrompt || '').trim(),
-                    count: aiFissionCount(),
-                    mainImageId: main,
-                    refs: refs.map((ref) => ({
-                        id: ref.id,
-                        code: ref.code,
-                        category: ref.category || poolSlotCategory(ref.slotType),
-                        slotType: ref.slotType || 'ref',
-                        label: ref.label,
-                    })),
-                };
-                return window.fetch(
-                    '/api/batch/canvases/' + encodeURIComponent(canvasId)
-                        + '/skill-generate',
-                    {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(body),
-                        signal: controller ? controller.signal : undefined,
-                    });
-            });
-        }).then((response) => {
-            if (!response) return null;
-            if (!response.ok || !response.body) {
-                return (response.json ? response.json().catch(() => ({})) : {})
-                    .then((err) => {
-                        throw new Error(err.detail || 'Skill 生成失败');
-                    });
+            if (rest.length) {
+                return switchSkillSession(rest[0].id);
             }
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder('utf-8');
-            let buffer = '';
-            let cardCount = null;
-            let cardsLoaded = false;
-
-            function loadGeneratedCards() {
-                if (cardsLoaded || !skillCanvasId) return Promise.resolve();
-                cardsLoaded = true;
-                return loadCanvas(skillCanvasId).then(() => scheduleRender());
+            if (State.skillStream
+                    && typeof State.skillStream.disconnect === 'function') {
+                State.skillStream.disconnect();
             }
-
-            function onEvent(event) {
-                const data = event.data || {};
-                if (event.type === 'reasoning.delta') {
-                    State.skillThinking += data.delta || '';
-                    paintSkillStream();
-                } else if (event.type === 'message.delta') {
-                    State.skillPreview += data.delta || '';
-                    if (State.skillPreview.length > 1200) {
-                        State.skillPreview = State.skillPreview.slice(-1200);
-                    }
-                    paintSkillStream();
-                } else if (event.type === 'canvas.cards') {
-                    cardCount = data.count || 0;
-                    // 后端已经落库 —— 立刻刷新卡片，不必等整条流结束。
-                    loadGeneratedCards();
-                } else if (event.type === 'agent.end') {
-                    if (data.cardCount !== undefined) {
-                        cardCount = data.cardCount || 0;
-                    }
-                    // 有些上游在 run_turn 里就发了 agent.end，之后才落卡；
-                    // 无论 canvas.cards 有没有到，结束时都再拉一次画布。
-                    loadGeneratedCards();
-                } else if (event.type === 'agent.error') {
-                    State.skillError = data.message || '生成失败';
-                }
-            }
-
-            function pump() {
-                return reader.read().then((step) => {
-                    if (step.done) {
-                        buffer = parseSkillSse(buffer, onEvent);
-                        return;
-                    }
-                    buffer += decoder.decode(step.value, { stream: true });
-                    buffer = parseSkillSse(buffer, onEvent);
-                    return pump();
-                });
-            }
-
-            return pump().then(() => {
-                State._skillStream = null;
-                State.skillBusy = false;
-                finishSkillTimer();
-                if (State.skillError) {
-                    toast(State.skillError, 'error');
-                    State.skillError = '';
-                    paintSkillStream();
-                    scheduleRender();
-                    return;
-                }
-                // 结束时总拉一次最新画布 —— 后端可能在 agent.end 之后才
-                // 把裂变卡片写完，不能只靠 canvas.cards 事件。
-                return loadGeneratedCards().then(() => {
-                    if (!cardCount && !State.cards.length) {
-                        toast('没能裂变出提示词，换个 Skill 或补充要求试试', 'error');
-                        return;
-                    }
-                    toast('生成并裂变出 ' + (cardCount || State.cards.length) + ' 张卡片');
-                    paintSkillStream();
-                    scheduleRender();
-                });
-            });
+            State.skillStream = null;
+            State.skillSessionId = '';
+            State.skillMessages = [];
+            State.skillTurnId = '';
+            State.skillThinking = '';
+            State.skillPreview = '';
+            State.skillError = '';
+            if (State.canvas) State.canvas.chatSessionId = '';
+            scheduleRender(['prompt']);
+            return null;
         }).catch((err) => {
-            State._skillStream = null;
-            State.skillBusy = false;
-            finishSkillTimer();
-            if (err && err.name === 'AbortError') {
-                toast('已停止生成');
-            } else if (err) {
-                toast(err.message || 'Skill 生成失败', 'error');
-            }
-            paintSkillStream();
-            scheduleRender();
-        }).then(() => {
-            State.skillBusy = false;
-            finishSkillTimer();
-            scheduleRender();
+            toast((err && err.message) || '删除对话失败', 'error');
         });
+    }
+
+    /** 新建对话 —— 旧会话保留在图库助手历史里，可随时打开续聊。
+     *
+     * 当前对话还是空的（没有用户/助手消息）时点了不新建 ——
+     * 否则每点一下就往图库助手历史里多塞一条空会话。已打的草稿
+     * 留着不动，等用户发第一条消息后再点新建才有意义。 */
+    function newSkillChat() {
+        if (State.skillBusy) return;
+        const hasTurn = (State.skillMessages || []).some((m) =>
+            m && (m.role === 'user' || m.role === 'assistant'));
+        if (!hasTurn) return;
+        ensureSkillSession(true)
+            .then(() => {
+                State.skillHistoryOpen = false;
+                State.skillHistoryConfirmId = '';
+                toast('已新建画布对话');
+                return loadSkillHistory();
+            })
+            .then(() => scheduleRender(['prompt']))
+            .catch((err) => toast((err && err.message) || '新建对话失败', 'error'));
+    }
+
+    });
+
+/* ═══════════════════════════════════════════════════════════════════
+   画布文本生成 · 持续对话会话（复用图库助手 chat_sessions）
+
+   ``bindSkillSession`` 在 loadCanvas 时回填历史并接上 SSE；
+   ``ensureSkillSession`` 建 / 取画布绑定的会话；
+   ``skillPoolImages`` / ``skillGenerate`` / ``stopSkillGenerate`` /
+   ``newSkillChat`` 驱动对话与裂变落卡。
+   ═══════════════════════════════════════════════════════════════════ */
+window.MagpieBatchCanvasParts.push(
+    function (window) {
+
+    function uuid() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+            const r = Math.random() * 16 | 0;
+            return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+        });
+    }
+
+    /** 从 GET /api/chat/sessions/{sid} 的历史回填对话气泡。 */
+    function skillMessagesFromSession(data) {
+        const raw = (data && data.messages) || [];
+        return raw.filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
+            .map((m) => ({
+                role: m.role,
+                text: m.text || '',
+                reasoning: m.reasoning || '',
+                status: m.status || 'completed',
+                error: m.error || '',
+                turnId: m.turnId || '',
+            }));
+    }
+
+    /** 把会话历史整理成当前轮次的流状态。 */
+    function syncSkillTurnFromMessages() {
+        const list = State.skillMessages || [];
+        let last = null;
+        for (let i = list.length - 1; i >= 0; i -= 1) {
+            if (list[i].role === 'assistant') { last = list[i]; break; }
+        }
+        State.skillTurnId = (last && last.turnId) || '';
+        State.skillThinking = (last && last.reasoning) || '';
+        State.skillPreview = '';
+        State.skillBusy = !!last && (last.status === 'generating'
+            || last.status === 'running');
+        State.skillError = (last && last.error) || '';
+    }
+
+    // 画布会话 → 图库助手跟随同步：画布绑定的会话变了（加载画布 / 新建 /
+    // 切历史）就广播一次，右侧图库助手在批量模式下切到同一条会话并接
+    // 同一条 SSE，于是画布里发什么、助手里就同步显示什么（双向同一条
+    // chat_sessions 记录）。去重键存在 window 上而不是新顶层变量：
+    // state.js 与 skill-runner.js 两段会拼进同一函数体，重复的 let/const
+    // 会直接语法错误。去重：同一画布同一会话不重复广播 —— 每次发送前
+    // 都会 ensureSkillSession，若无脑广播会把用户在助手侧手动切走的
+    // 会话拽回来；换了画布或换了会话才重新广播。
+    function notifyAssistantSkillSession(sid) {
+        const target = String(sid || '');
+        if (!target) return;
+        const key = String(State.canvasId || '') + '|' + target;
+        if (window.__magpieBatchChatNotifyKey === key) return;
+        window.__magpieBatchChatNotifyKey = key;
+        if (typeof window.dispatchEvent !== 'function'
+                || typeof CustomEvent !== 'function') return;
+        try {
+            window.dispatchEvent(new CustomEvent(
+                'magpie:batch-chat-session', {
+                    detail: {
+                        sessionId: target,
+                        canvasId: State.canvasId || '',
+                    },
+                }));
+        } catch (err) { /* 广播失败不影响画布自身对话 */ }
+    }
+
+    // 在图库助手那边发来的轮次（本画布流里没见过对应消息条目）只补拉
+    // 一次历史，免得 onUpdate 高频触发时反复拉同一条会话。
+    function skillRemoteTurnsSeen() {
+        if (!window.__magpieSkillRemoteTurns) {
+            window.__magpieSkillRemoteTurns = new Set();
+        }
+        return window.__magpieSkillRemoteTurns;
+    }
+
+    function maybeBackfillRemoteSkillTurn(turnId) {
+        if (!turnId || !State.skillSessionId) return;
+        const seen = skillRemoteTurnsSeen();
+        if (seen.has(turnId)) return;
+        seen.add(turnId);
+        const sidAtStart = State.skillSessionId;
+        const canvasAtStart = State.canvasId;
+        api('/api/chat/sessions/' + encodeURIComponent(sidAtStart))
+            .then((data) => {
+                // 补拉回来时画布可能已经切走了 —— 只在仍是同一条会话
+                // 时才整体回填，免得把另一条会话的消息盖进来。
+                if (State.skillSessionId !== sidAtStart
+                        || State.canvasId !== canvasAtStart) return;
+                State.skillMessages = skillMessagesFromSession(data);
+                syncSkillTurnFromMessages();
+                scheduleRender(['prompt']);
+            })
+            .catch(() => { /* 补拉失败就维持现有气泡 */ });
+    }
+
+    /** 断开旧流，绑定画布会话并回填历史。 */
+    function bindSkillSession(canvas) {
+        const sid = (canvas && canvas.chatSessionId) || '';
+        if (State.skillStream && typeof State.skillStream.disconnect === 'function') {
+            State.skillStream.disconnect();
+        }
+        State.skillStream = null;
+        State.skillSessionId = sid;
+        State.skillMessages = [];
+        State.skillTurnId = '';
+        State.skillThinking = '';
+        State.skillPreview = '';
+        State.skillError = '';
+        State.skillBusy = false;
+        stopSkillTimer();
+        State.skillStartedAt = 0;
+        State.skillElapsedMs = 0;
+        if (!sid || !window.MagpieChatStream) {
+            scheduleRender(['prompt']);
+            return Promise.resolve(null);
+        }
+        return api('/api/chat/sessions/' + encodeURIComponent(sid))
+            .then((data) => {
+                if (String(State.canvasId || '') !== String(
+                        (canvas && canvas.id) || '')) return null;
+                State.skillMessages = skillMessagesFromSession(data);
+                syncSkillTurnFromMessages();
+                connectSkillStream(sid);
+                notifyAssistantSkillSession(sid);
+                scheduleRender(['prompt']);
+                return data;
+            })
+            .catch(() => {
+                connectSkillStream(sid);
+                notifyAssistantSkillSession(sid);
+                scheduleRender(['prompt']);
+                return null;
+            });
+    }
+
+    /** 建 / 取画布会话并接上 SSE 流。 */
+    function ensureSkillSession(newSession) {
+        if (!State.canvasId) return ensureCanvas().then(() =>
+            ensureSkillSession(newSession));
+        return api('/api/batch/canvases/' +
+            encodeURIComponent(State.canvasId) + '/text-session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(newSession ? { new: true } : {}),
+            }).then((data) => {
+                const sid = data && data.sessionId;
+                if (!sid) throw new Error('未能创建画布对话会话');
+                if (newSession) {
+                    State.skillSessionId = sid;
+                    State.skillMessages = [];
+                    State.skillTurnId = '';
+                    State.skillThinking = '';
+                    State.skillPreview = '';
+                    State.skillError = '';
+                    State.skillBusy = false;
+                    stopSkillTimer();
+                    State.skillStartedAt = 0;
+                    State.skillElapsedMs = 0;
+                } else if (sid !== State.skillSessionId) {
+                    State.skillSessionId = sid;
+                }
+                connectSkillStream(sid);
+                notifyAssistantSkillSession(sid);
+                if (newSession) loadSkillHistory();
+                return sid;
+            });
+    }
+
+    /** 订阅 chat SSE —— 由 createChatStream 处理 seq 去重与精确续传。 */
+    function connectSkillStream(sid) {
+        if (!window.MagpieChatStream) return null;
+        if (State.skillStream
+                && State.skillStream.state.sessionId === sid) {
+            return State.skillStream;
+        }
+        if (State.skillStream && typeof State.skillStream.disconnect === 'function') {
+            State.skillStream.disconnect();
+        }
+        const stream = window.MagpieChatStream.createChatStream({
+            onEvent: skillOnStreamEvent,
+            onUpdate: paintSkillStream,
+        });
+        State.skillStream = stream;
+        stream.connect(sid);
+        return stream;
+    }
+
+    /** 非 chat 的标准事件（如 canvas.cards）也交给归约器推进 seq。 */
+    function skillOnStreamEvent(event) {
+        const stream = State.skillStream;
+        if (stream) stream.applyEvent(event);
+        const data = event && event.data ? event.data : {};
+        if (event && event.type === 'canvas.cards') {
+            loadCanvas(State.canvasId).then(() => scheduleRender());
+            if (data.empty) {
+                appendSystemBubble('本轮没有产出卡片，换个要求再试');
+            }
+        }
+    }
+
+    function appendSystemBubble(text) {
+        const list = State.skillMessages || (State.skillMessages = []);
+        const last = list[list.length - 1];
+        if (last && last.role === 'system' && last.text === text) return;
+        list.push({ role: 'system', text: text, status: 'done' });
+        paintSkillStream();
+    }
+
+    /** 用 chat-stream 的轮次状态刷新对话流最后一条助手消息。 */
+    function paintSkillStream() {
+        const stream = State.skillStream;
+        const turnId = (stream && stream.state.activeTurnId) || State.skillTurnId;
+        const turn = stream && stream.getTurn ? stream.getTurn(turnId) : null;
+        if (turn) {
+            State.skillThinking = turn.reasoning || '';
+            State.skillPreview = turn.text || '';
+            State.skillError = turn.error || '';
+            State.skillBusy = turn.status === 'running';
+            const entry = (State.skillMessages || []).find((m) =>
+                m.role === 'assistant' && m.turnId === turnId);
+            if (entry) {
+                entry.reasoning = State.skillThinking;
+                entry.text = State.skillPreview;
+                entry.status = turn.status === 'error' ? 'error'
+                    : (State.skillBusy ? 'generating' : 'completed');
+                entry.error = State.skillError;
+            } else if (turnId) {
+                // 外部（图库助手同一会话）发来的轮次：本地没有对应气泡，
+                // SSE 只带回答增量、没有问题文本。补拉一次完整历史，
+                // 问题与回答就一起出现在画布里了，和助手侧完全一致。
+                maybeBackfillRemoteSkillTurn(turnId);
+            }
+        }
+        const host = document.getElementById('batchCanvas');
+        if (!host) return;
+        const thread = host.querySelector('#bcSkillThread');
+        if (!thread) {
+            scheduleRender(['prompt']);
+            return;
+        }
+        // 对话流就地重画 —— 不碰输入栏 textarea，光标和草稿都不受影响。
+        const html = renderSkillThread();
+        if (thread.outerHTML !== html) thread.outerHTML = html;
+        const scroller = host.querySelector('#bcSkillThread');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+
+                // 流式状态只画对话流本身（含运行中的生成过程面板），
+        // 输入栏原样不动，光标和草稿不受影响。
+    }
+
+    /** 图池里的每张图按 chat /messages 的 library 形状发送。 */
+    function skillPoolImages() {
+        normalizePoolSlotTypes();
+        const images = [];
+        const main = mainImageId();
+        if (main) images.push({ kind: 'library', id: Number(main) });
+        poolRefs().forEach((ref) => {
+            if (!ref || !ref.id) return;
+            const id = Number(ref.id);
+            if (main && id === Number(main)) return;
+            images.push({ kind: 'library', id: id });
+        });
+        return images;
     }
 
     });

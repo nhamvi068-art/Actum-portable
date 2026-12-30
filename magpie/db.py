@@ -516,7 +516,10 @@ CREATE TABLE IF NOT EXISTS images (
     gen_layers_json TEXT DEFAULT '[]',
     -- 预览里编辑的生成结果：图片照样落盘并可通过 id 查看，但不出现在
     -- 图库列表里（记录只挂在被编辑的那张原图下面）。
-    hidden_in_gallery INTEGER DEFAULT 0
+    hidden_in_gallery INTEGER DEFAULT 0,
+    -- 图库置顶：非 NULL 时这张图永远排在当前文件夹 (或「所有图片」) 的第一批，
+    -- 多张置顶按 pinned_at 倒序；取消置顶写回 NULL，图片回落到原排序。
+    pinned_at   TEXT DEFAULT NULL
 );
 
 CREATE TABLE IF NOT EXISTS tags (
@@ -801,7 +804,9 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
     agent_name      TEXT DEFAULT 'chat',
     model           TEXT DEFAULT '',
     created_at      TEXT DEFAULT (datetime('now','localtime')),
-    updated_at      TEXT DEFAULT (datetime('now','localtime'))
+    updated_at      TEXT DEFAULT (datetime('now','localtime')),
+    -- 这条会话属于哪张批量画布（文本生成的历史对话按画布过滤）
+    canvas_id       TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS chat_messages (
@@ -966,6 +971,9 @@ CREATE TABLE IF NOT EXISTS batch_canvases (
     -- 跟 ``global_prompt`` 一比就知道卡片用的是不是最新版 ——
     -- 不一样就说明「改了还没套用」。
     global_prompt_applied TEXT DEFAULT '',
+    -- 这张画布「文本生成」绑定的图库助手会话 id（持久）。
+    -- 让每块画布拥有自己的一条持续对话，刷新 / 切回来接着聊。
+    chat_session_id TEXT DEFAULT '',
     created_at  TEXT DEFAULT (datetime('now','localtime')),
     updated_at  TEXT DEFAULT (datetime('now','localtime'))
 );
@@ -1157,11 +1165,23 @@ class ImageDB:
             "ALTER TABLE images ADD COLUMN gen_layers_json TEXT DEFAULT '[]'",
             "ALTER TABLE images ADD COLUMN hidden_in_gallery INTEGER DEFAULT 0",
             "ALTER TABLE images ADD COLUMN preview_cover_image_id INTEGER DEFAULT 0",
+            "ALTER TABLE images ADD COLUMN pinned_at TEXT DEFAULT NULL",
         ):
             try:
                 self.conn.execute(statement)
             except sqlite3.OperationalError:
                 pass  # column already exists
+        # 「置顶优先」排序索引必须在 pinned_at 列补齐之后再建：老库打开时
+        # SCHEMA 先执行、补列迁移在后，索引若写进 SCHEMA 会在列不存在时
+        # 直接报错导致整个库打不开。放在这里，CREATE INDEX IF NOT EXISTS
+        # 对新库和老库都是幂等的。
+        try:
+            self.conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_images_pinned_sort "
+                "ON images(pinned_at DESC, imported_at DESC, id DESC)"
+            )
+        except sqlite3.OperationalError:
+            pass
         # Migration: OpenTu 1.1.29 provider profile fields.
         for statement in (
             "ALTER TABLE providers ADD COLUMN image_api_compatibility TEXT DEFAULT 'auto'",
@@ -1242,6 +1262,16 @@ class ImageDB:
                 self.conn.execute(statement)
             except sqlite3.OperationalError:
                 pass  # column already exists
+        # Migration: 会话所属画布（画布文本生成的历史列表按此过滤）。
+        for statement in (
+            "ALTER TABLE chat_sessions ADD COLUMN canvas_id TEXT DEFAULT ''",
+            "CREATE INDEX IF NOT EXISTS idx_chat_sessions_canvas "
+            "ON chat_sessions(canvas_id, updated_at DESC)",
+        ):
+            try:
+                self.conn.execute(statement)
+            except sqlite3.OperationalError:
+                pass  # column / index already exists
         # 轮次表。一轮 = 用户消息 + 助手消息 + 工具轨迹。
         try:
             self.conn.execute(
@@ -1478,6 +1508,10 @@ class ImageDB:
             " ON batch_canvas_card_results(card_id, task_id)",
             "CREATE INDEX IF NOT EXISTS idx_batch_canvases_updated"
             " ON batch_canvases(updated_at DESC, created_at DESC)",
+            # 画布的「文本生成」持续对话绑定。
+            "ALTER TABLE batch_canvases ADD COLUMN chat_session_id TEXT DEFAULT ''",
+            "CREATE INDEX IF NOT EXISTS idx_batch_canvases_chat_session"
+            " ON batch_canvases(chat_session_id)",
         ):
             try:
                 self.conn.execute(statement)
@@ -2362,7 +2396,8 @@ class ImageDB:
         row = self.conn.execute(
             "SELECT id, filepath, filename, file_size, width, height, format, "
             "md5, phash, dhash, dominant_color, palette, rating, note, "
-            "folder_id, storage_mode, created_at, modified_at, imported_at "
+            "folder_id, storage_mode, created_at, modified_at, imported_at, "
+            "pinned_at "
             "FROM images WHERE id=?",
             (image_id,),
         ).fetchone()
@@ -2376,6 +2411,7 @@ class ImageDB:
             'rating': row[12], 'note': row[13], 'folder_id': row[14],
             'storage_mode': row[15] or 'reference',
             'created_at': row[16], 'modified_at': row[17], 'imported_at': row[18],
+            'pinned_at': row[19] if len(row) > 19 else None,
         }
 
     def search(self, keyword):
@@ -2772,6 +2808,18 @@ class ImageDB:
         self.conn.execute("UPDATE images SET note=? WHERE id=?", (note, image_id))
         self.conn.commit()
         self.embed_metadata(image_id)
+
+    def set_pinned(self, image_id, pinned):
+        """置顶 / 取消置顶这张图。
+
+        用 ``pinned_at`` 时间戳而不是布尔：多张置顶按置顶先后排，
+        取消置顶写回 NULL 就自动回落原排序。返回是否命中了图片。
+        """
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f") if pinned else None
+        cur = self.conn.execute(
+            "UPDATE images SET pinned_at=? WHERE id=?", (now, image_id))
+        self.conn.commit()
+        return cur.rowcount > 0
 
     def rename_image(self, image_id, filename):
         filename = os.path.basename((filename or "").strip())

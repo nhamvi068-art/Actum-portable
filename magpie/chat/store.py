@@ -37,13 +37,13 @@ def _loads(raw, fallback):
 
 # ── 会话 ───────────────────────────────────────────────────────────────
 
-def create_session(db, title="", agent_name="chat", model=""):
+def create_session(db, title="", agent_name="chat", model="", canvas_id=""):
     """新建一个会话，返回它的 dict。"""
     session_id = f"chat-{uuid.uuid4().hex[:12]}"
     db.conn.execute(
-        "INSERT INTO chat_sessions(id, title, agent_name, model, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?)",
-        (session_id, title or "", agent_name or "chat", model or "", _now(), _now()),
+        "INSERT INTO chat_sessions(id, title, agent_name, model, created_at, updated_at, canvas_id) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (session_id, title or "", agent_name or "chat", model or "", _now(), _now(), canvas_id or ""),
     )
     db.conn.commit()
     return get_session(db, session_id)
@@ -52,7 +52,7 @@ def create_session(db, title="", agent_name="chat", model=""):
 def get_session(db, session_id):
     """取一个会话，不存在时返回 ``None``。"""
     row = db.conn.execute(
-        "SELECT id, title, agent_name, model, created_at, updated_at "
+        "SELECT id, title, agent_name, model, created_at, updated_at, canvas_id "
         "FROM chat_sessions WHERE id=?",
         (session_id,),
     ).fetchone()
@@ -69,6 +69,7 @@ def _session_row_to_dict(row):
         "model": row[3] or "",
         "createdAt": row[4] or "",
         "updatedAt": row[5] or "",
+        "canvasId": (row[6] or "") if len(row) > 6 else "",
     }
 
 
@@ -87,7 +88,7 @@ def list_sessions(db, limit=100):
     """
     _backfill_titles(db)
     rows = db.conn.execute(
-        "SELECT s.id, s.title, s.agent_name, s.model, s.created_at, s.updated_at, "
+        "SELECT s.id, s.title, s.agent_name, s.model, s.created_at, s.updated_at, s.canvas_id, "
         "       (SELECT COUNT(*) FROM chat_messages m "
         "         WHERE m.session_id = s.id AND m.role IN ('user','assistant')) ,"
         "       (SELECT COUNT(*) FROM chat_messages m "
@@ -98,7 +99,7 @@ def list_sessions(db, limit=100):
     result = []
     for row in rows:
         item = _session_row_to_dict(row)
-        item["messageCount"] = row[6] or 0
+        item["messageCount"] = row[7] or 0
         # 卡片消息（批量生图的提取卡片）单独计数。
         #
         # 它**不是**一轮对话 —— 只是搭在时间线上的一张卡片。所以不
@@ -107,7 +108,7 @@ def list_sessions(db, limit=100):
         #      而它其实一个字都没说；
         #   2. 前端 ``purgeEmptySessions`` 按 ``messageCount === 0``
         #      判定空会话并把它删掉 —— 卡片就跟着没了。
-        item["batchCount"] = row[7] or 0
+        item["batchCount"] = row[8] or 0
         result.append(item)
     return result
 

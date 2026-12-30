@@ -1448,7 +1448,8 @@ def _fetch_image_rows(image_ids):
                        GROUP_CONCAT(t.name, char(31)) AS tags,
                        i.gen_prompt,
                        CASE WHEN i.gen_layers_json IS NULL THEN 0
-                            ELSE json_array_length(i.gen_layers_json) END
+                            ELSE json_array_length(i.gen_layers_json) END,
+                       i.pinned_at
                 FROM images i
                 LEFT JOIN image_tags it ON i.id = it.image_id
                 LEFT JOIN tags t ON it.tag_id = t.id
@@ -1488,6 +1489,9 @@ def _image_row_to_dict(row, gen_task_count=0, preview_edit_count=0, preview_cove
         # card can show a 分层 pill. Row 16 is the group length column
         # added by _fetch_image_rows.
         "has_layers": len(row) > 16 and (row[16] or 0) > 1,
+        # 图库置顶：pinned_at 追加在末尾，避免挪动既有下标。
+    "pinned": bool(row[17]) if len(row) > 17 else False,
+    "pinned_at": row[17] if len(row) > 17 else None,
         # 预览里对这张图做过几次编辑（已完成）。图库卡片右上角据此
         # 显示「多层任务」标记，编辑结果本身不出现在图库列表里。
         "preview_edit_count": int(preview_edit_count or 0),
@@ -1578,10 +1582,12 @@ def image_ids(
                  "LEFT JOIN tags t ON it.tag_id = t.id "
                  "LEFT JOIN folders f ON i.folder_id = f.id")
     group_by = " GROUP BY i.id"
+    # 与 /api/images 同一排序口径 —— 「全选」拿到的顺序和网格完全一致。
+    order = " ORDER BY i.pinned_at IS NULL, i.pinned_at DESC, i.imported_at DESC, i.id DESC"
 
     if color_target:
         rows = _db.conn.execute(
-            f"SELECT i.id, i.dominant_color, i.palette {joins} WHERE {' AND '.join(where)}{group_by}",
+            f"SELECT i.id, i.dominant_color, i.palette {joins} WHERE {' AND '.join(where)}{group_by}{order}",
             params,
         ).fetchall()
         # 平方距离和距离的大小顺序一致，所以「距离 <= 100」等价于
@@ -1593,7 +1599,7 @@ def image_ids(
                if squared <= limit_sq]
     else:
         rows = _db.conn.execute(
-            f"SELECT i.id {joins} WHERE {' AND '.join(where)}{group_by}",
+            f"SELECT i.id {joins} WHERE {' AND '.join(where)}{group_by}{order}",
             params,
         ).fetchall()
         ids = [r[0] for r in rows]
@@ -1645,6 +1651,10 @@ def images(
         "size": "i.file_size DESC, i.imported_at DESC, i.id DESC",
     }
     order = sort_map.get(sort, "i.imported_at DESC, i.id DESC")
+    # 置顶的图片永远排在当前文件夹 / 筛选结果的第一批，按置顶时间倒序。
+    # 内层取页 id 的查询用 i2 别名，下面的 replace("i.", "i2.") 会同步带上
+    # 这三个键；颜色筛选的阶段一查询也复用同一个 order。
+    order = "i.pinned_at IS NULL, i.pinned_at DESC, " + order
 
     offset = (page - 1) * per_page
     # 主查询的列。``gen_tasks`` **不在**这里 —— 它是一个相关子查询，
@@ -3571,6 +3581,24 @@ async def set_rating(image_id: int, body: dict):
         raise HTTPException(status_code=400, detail="评分必须在 0 到 5 之间")
     _db.set_rating(image_id, value)
     return {"ok": True}
+
+
+@app.post("/api/images/{image_id}/pin")
+async def pin_image(image_id: int, body: dict):
+    """置顶 / 取消置顶一张图片（按文件夹生效，可置顶多张）。"""
+    row = _db.conn.execute(
+        "SELECT id, pinned_at FROM images WHERE id=?", (image_id,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    pinned = bool((body or {}).get("pinned", True))
+    if not _db.set_pinned(image_id, pinned):
+        raise HTTPException(status_code=404, detail="图片不存在")
+    _invalidate_stats()
+    updated = _db.conn.execute(
+        "SELECT pinned_at FROM images WHERE id=?", (image_id,)
+    ).fetchone()
+    return {"ok": True, "pinned": pinned, "pinnedAt": updated[0] if updated else None}
 
 
 @app.post("/api/images/{image_id}/send-to-gallery")
@@ -5897,6 +5925,48 @@ def batch_canvas_get(canvas_id: str):
     return {"ok": True, "canvas": canvas}
 
 
+@app.post("/api/batch/canvases/{canvas_id}/text-session")
+def batch_canvas_text_session(canvas_id: str, body: dict = None):
+    """确保画布绑定了「文本生成」的持续对话会话，返回 ``sessionId``。
+
+    ``new: true`` 时另开一条新会话并改绑到这张画布 —— 旧会话保留在
+    图库助手的历史里，不删。
+    """
+    from magpie.chat import store as chat_store
+
+    canvas = batch_canvas.get_canvas(_db, canvas_id)
+    if not canvas:
+        raise HTTPException(status_code=404, detail="画布不存在")
+    payload = body or {}
+    target_sid = payload.get("sessionId")
+    if target_sid:
+        session = batch_canvas.bind_text_session(_db, canvas, target_sid)
+        if not session:
+            raise HTTPException(
+                status_code=400, detail="这条对话不属于当前画布")
+        return {"ok": True, "sessionId": session["id"], "session": session}
+    if payload.get("new"):
+        session = chat_store.create_session(
+            _db, title="画布 · " + (canvas.get("name") or "未命名批量画布"),
+            agent_name="batch-canvas", canvas_id=canvas_id)
+        batch_canvas.set_canvas_chat_session(_db, canvas_id, session["id"])
+        return {"ok": True, "sessionId": session["id"], "session": session}
+    session_id = batch_canvas.ensure_text_session(_db, canvas)
+    return {"ok": True, "sessionId": session_id,
+            "session": chat_store.get_session(_db, session_id)}
+
+
+@app.get("/api/batch/canvases/{canvas_id}/text-sessions")
+def batch_canvas_text_sessions(canvas_id: str):
+    """这张画布的文本生成历史对话列表（按最近更新排序）。"""
+    canvas = batch_canvas.get_canvas(_db, canvas_id)
+    if not canvas:
+        raise HTTPException(status_code=404, detail="画布不存在")
+    return {"ok": True,
+            "currentSessionId": canvas.get("chatSessionId") or "",
+            "sessions": batch_canvas.list_canvas_sessions(_db, canvas)}
+
+
 @app.get("/api/batch/canvases/{canvas_id}/pool")
 def batch_canvas_pool(canvas_id: str):
     """整池读取 —— 画布和助手共用这一份。"""
@@ -6145,25 +6215,22 @@ def batch_canvas_fissure_cards(canvas_id: str, body: dict):
 
     pool = batch_canvas.get_pool(_db, canvas_id)
     main_image_id = pool.get("mainImageId")
-    # 参考图按池子里的顺序配给卡片 —— 一张卡一张参考图。
-    ref_ids = [ref["id"] for ref in (pool.get("refs") or [])
-               if ref.get("selected") is not False]
-
-    # 每张卡都要带**整池**参考图 —— 提示词里可能引用了 [图3]，
-    # 只挂两张的话那个标记在生成时会丢掉。
-    attach_refs = []
-    if main_image_id:
-        attach_refs.append({"kind": "id", "value": str(main_image_id)})
-    for ref_id in ref_ids:
-        if str(ref_id) != str(main_image_id):
-            attach_refs.append({"kind": "id", "value": str(ref_id)})
+    # 参考图按池子里的顺序配给卡片 —— 一张卡一张参考图。卖点图例外：
+    # 每张卡只挂轮到的那 1 张（见 batch_canvas.split_pool_refs），其余
+    # 槽位仍整池挂。
+    selected_pool_refs = [ref for ref in (pool.get("refs") or [])
+                          if ref.get("selected") is not False]
+    common_ids, selling_ids = batch_canvas.split_pool_refs(
+        selected_pool_refs, main_image_id)
 
     cards = []
     # 参考图**轮着分**给卡片 —— 池子里的图常常比卡片少（一张主图 +
     # 一张参考图，却要裂出六张卡）。按序号取的话，后面的卡
     # ``refImageId`` 全是 ``None``，界面上「图2」那一格是空的，
-    # 用户看着像没绑上参考图。轮着分，每张卡都绑上了。
-    assigned_refs = batch_canvas.assign_ref_image_ids(ref_ids, len(entries))
+    # 用户看着像没绑上参考图。轮着分，每张卡都绑上了。有卖点图时
+    # 「图2」绑轮到的卖点图；没有时退回对 common 轮询。
+    assigned_refs = batch_canvas.assign_ref_image_ids(
+        selling_ids or common_ids, len(entries))
     for index, entry in enumerate(entries):
         card = {
             "title": prompt_split.title_for(entry, index),
@@ -6175,8 +6242,11 @@ def batch_canvas_fissure_cards(canvas_id: str, body: dict):
         }
         # 参考图挂在 ``params.refs`` 里 —— 它是「这张卡绑定了哪些
         # 图」，不是生成参数。``merge_card_params`` 会原样带过去。
-        if attach_refs:
-            card["params"] = {"refs": attach_refs}
+        # 每卡单独构造：主图 + 整池 common + 本卡那 1 张卖点图。
+        per_card_refs = batch_canvas.card_refs(
+            main_image_id, common_ids, selling_ids, index)
+        if per_card_refs:
+            card["params"] = {"refs": per_card_refs}
         cards.append(card)
 
     saved = _write_cards(_db, canvas_id, cards, mode=payload.get("mode"))
@@ -6357,6 +6427,8 @@ def batch_canvas_plan(canvas_id: str, body: dict):
         refs.append({
             "id": image_id,
             "code": code,
+            # 槽位要留住 —— 裂变落卡时卖点图要按卡只挂一张分区用。
+            "slotType": str(raw.get("slotType") or raw.get("slot_type") or ""),
             "category": raw.get("category") or "参考图",
             "label": raw.get("label")
                      or (row or {}).get("filename") or "",
@@ -6415,6 +6487,9 @@ def batch_canvas_plan(canvas_id: str, body: dict):
     # 模型不一定照抄代号 —— 它也可能回「图2」「第2张」这种说法。
     # 所以除了代号，再按**序号**兜一份映射（编号和 refs 的顺序一致，
     # 图1 是主图，图2 是 refs[0]）。
+    # 分区：common 整池挂每卡，selling 每卡只挂 1 张（见下方落卡）。
+    common_ids, selling_ids = batch_canvas.split_pool_refs(refs, main_image_id)
+
     code_to_id = {}
     for ref in refs:
         code_to_id[str(ref.get("code") or "")] = ref["id"]
@@ -6433,7 +6508,11 @@ def batch_canvas_plan(canvas_id: str, body: dict):
         digits = re.search(r"(\d+)", raw)
         if digits:
             return code_to_id.get(digits.group(1))
-        # 没有代号就用顺序兜底。
+        # 没有代号就用顺序兜底 —— 但卖点图要**轮着分**：每张卡的
+        # 「图2」绑轮到的那张卖点图，和落卡时挂在 params.refs 里的
+        # 那张对得上，不让卖点图整池塞进每张卡。
+        if selling_ids:
+            return selling_ids[index % len(selling_ids)]
         if index < len(refs):
             return refs[index]["id"]
         # 参考图比卡片少 —— **轮着分**，别让这张卡没有参考图。
@@ -6447,14 +6526,11 @@ def batch_canvas_plan(canvas_id: str, body: dict):
 
     # 裂变结果直接落成画布卡片 —— 落库和返回一次做完，前端刷新即可。
     #
-    # refs 的顺序就是提示词里的「图N」顺序：图1 = 基准主图，
-    # 图2..图N = 参考图池的顺序。必须**整池**带上 —— 提示词里可能
-    # 引用了 [图3]，只挂两张的话那个标记在生成时会丢掉。
-    attach_refs = []
-    if main_image_id:
-        attach_refs.append({"kind": "id", "value": str(main_image_id)})
-    for ref in refs:
-        attach_refs.append({"kind": "id", "value": str(ref["id"])})
+    # 分区挂参考图：主图 + 整池 common（四视图/人物/调性/旧参考图）
+    # 每卡都带；卖点图每卡只挂 1 张 —— 模型用 refCode 指名了某张
+    # 卖点图就挂那张，没指名就按 index 轮询（common_ids/selling_ids
+    # 已在上方分区）。提示词里没挂到本卡的 [图N] 标记生成时会被
+    # 丢弃，这是「每卡一张卖点图」的取舍。
 
     # 卡片必须带**生图模型** —— 提交队列时没有模型会被拒。
     #
@@ -6463,17 +6539,28 @@ def batch_canvas_plan(canvas_id: str, body: dict):
     fallback_model = payload.get("imageModel") or ""
     if not fallback_model:
         fallback_model = _default_image_model()
-    _plan_cards = [{"title": c.get("title") or c.get("layout") or "",
+    _plan_cards = []
+    for index, c in enumerate(cards):
+        designated_ref = _ref_id_for(c, index)
+        # 指定到卖点图就挂那张；指定到 common 图则卖点仍轮询分一张。
+        if designated_ref is not None and str(designated_ref) in {
+                str(v) for v in selling_ids}:
+            card_selling = [designated_ref]
+        else:
+            card_selling = selling_ids
+        per_card_refs = batch_canvas.card_refs(
+            main_image_id, common_ids, card_selling, index)
+        _plan_cards.append({
+          "title": c.get("title") or c.get("layout") or "",
           "prompt": c.get("prompt") or "",
           "model": c.get("model") or fallback_model,
           "mainImageId": main_image_id,
-          "refImageId": _ref_id_for(c, index),
+          "refImageId": designated_ref,
           "params": dict(c.get("params") if isinstance(c.get("params"), dict) else {},
                          size=((c.get("params") if isinstance(c.get("params"), dict) else {}).get("size", "1:1")),
                          resolution=((c.get("params") if isinstance(c.get("params"), dict) else {}).get("resolution", "2K")),
                          count=1,
-                         refs=attach_refs)}
-         for index, c in enumerate(cards)]
+                         refs=per_card_refs)})
     _write_cards(_db, canvas_id, _plan_cards, mode=payload.get("mode"))
     return {"ok": True, "canvas": batch_canvas.get_canvas(_db, canvas_id),
             "cards": batch_canvas.list_cards(_db, canvas_id)}
@@ -6751,30 +6838,39 @@ async def batch_canvas_skill_generate(canvas_id: str, body: dict):
             entries = _extract_card_entries(final_text, count)
             if count:
                 entries = entries[:count]
-            attach_refs = []
-            attached_ids = []
-            if main_image_id:
+            # 落卡分区挂图：文本模型看的是整池 images（不变），但每张卡
+            # 只挂主图 + 整池 common + 轮到的那 1 张卖点图。images 本身
+            # 没带槽位 —— 从 refs_raw 同 id 条目补 slotType/category
+            # 再分区（主图条目会被 split_pool_refs 剔掉）。
+            _pool_by_id = {}
+            for _raw in refs_raw:
+                if not isinstance(_raw, dict):
+                    continue
                 try:
-                    main_int = int(main_image_id)
+                    _pool_by_id[int(_raw.get("id"))] = _raw
                 except (TypeError, ValueError):
-                    main_int = None
-                if main_int is not None:
-                    attach_refs.append({"kind": "id", "value": str(main_int)})
-                    attached_ids.append(main_int)
-            for described in images:
-                if described["id"] not in attached_ids:
-                    attach_refs.append({"kind": "id", "value": str(described["id"])})
-                    attached_ids.append(described["id"])
-            ref_ids = attached_ids
-            assigned_refs = batch_canvas.assign_ref_image_ids(ref_ids, len(entries))
-            cards = [{
-                "title": prompt_split.title_for(entry, index),
-                "prompt": entry.get("prompt") or "",
-                "mainImageId": main_image_id,
-                "refImageId": assigned_refs[index] if assigned_refs else None,
-                "overrides": {},
-                "params": {"refs": attach_refs} if attach_refs else {},
-            } for index, entry in enumerate(entries)]
+                    continue
+            _enriched = [{
+                "id": described["id"],
+                "slotType": (_pool_by_id.get(described["id"]) or {}).get("slotType") or "",
+                "category": (_pool_by_id.get(described["id"]) or {}).get("category") or "",
+            } for described in images]
+            common_ids, selling_ids = batch_canvas.split_pool_refs(
+                _enriched, main_image_id)
+            assigned_refs = batch_canvas.assign_ref_image_ids(
+                selling_ids or common_ids, len(entries))
+            cards = []
+            for index, entry in enumerate(entries):
+                per_card_refs = batch_canvas.card_refs(
+                    main_image_id, common_ids, selling_ids, index)
+                cards.append({
+                    "title": prompt_split.title_for(entry, index),
+                    "prompt": entry.get("prompt") or "",
+                    "mainImageId": main_image_id,
+                    "refImageId": assigned_refs[index] if assigned_refs else None,
+                    "overrides": {},
+                    "params": {"refs": per_card_refs} if per_card_refs else {},
+                })
             mode = str(payload.get("mode") or "replace").strip().lower()
             if mode not in ("append", "replace"):
                 mode = "replace"

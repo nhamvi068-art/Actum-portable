@@ -946,15 +946,18 @@ window.MagpieBatchCanvasParts.push(
         if (bar && typeof bar.hidePromptHover === 'function') bar.hidePromptHover();
     }
 
-    function promptLibraryRecords(group, keyword) {
+    function promptLibraryRecords(group, keyword, category) {
         const store = window.MagpiePromptStore;
         if (!store) return [];
+        const wanted = category || 'image';
         let records = group === 'favorite'
             ? (typeof store.activeFavorites === 'function'
                 ? store.activeFavorites() : store.favorites())
-            : store.list('image');
-        // 画布只关心图片提示词。
-        records = records.filter((r) => (r.category || 'image') === 'image');
+            : store.all();
+        if (wanted === 'instruction' || wanted === 'image') {
+            // 指令只挑 instruction；画布其余地方只关心图片提示词。
+            records = records.filter((r) => (r.category || 'image') === wanted);
+        }
         const key = String(keyword || '').trim().toLowerCase();
         if (key) {
             records = records.filter((r) =>
@@ -986,12 +989,19 @@ window.MagpieBatchCanvasParts.push(
      *
      * @param {HTMLElement} anchor  面板贴着它展开（就是那颗按钮）。
      * @param {function(string)} onPick  选中一条时调用，参数是正文。
+     * @param {object} [opts]  ``{category, title}`` —— 不传则是图片提示词库。
      */
-    function openPromptLibrary(anchor, onPick) {
+    function openPromptLibrary(anchor, onPick, opts) {
         // 再点一次同一颗按钮 = 收起。
         const wasOpen = !!_promptLibrary;
         closePromptLibrary();
         if (wasOpen || !anchor) return;
+
+        const options = opts || {};
+        const category = options.category || 'image';
+        const label = category === 'instruction'
+            ? (options.title || '指令库') : (options.title || '提示词库');
+        const itemNoun = category === 'instruction' ? '指令' : '提示词';
 
         const layer = document.createElement('div');
         layer.className = 'bc-prompt-lib-layer';
@@ -1018,17 +1028,21 @@ window.MagpieBatchCanvasParts.push(
         }
 
         function listHtml() {
-            const records = promptLibraryRecords(state.group, state.keyword);
+            const records = promptLibraryRecords(state.group, state.keyword, category);
             if (!records.length) {
                 const searching = !!state.keyword.trim();
                 const title = searching
-                    ? '未找到匹配的提示词'
-                    : (state.group === 'favorite' ? '暂无收藏的提示词' : '暂无历史提示词');
+                    ? '未找到匹配的' + itemNoun
+                    : (state.group === 'favorite' ? '暂无收藏的' + itemNoun : '暂无历史' + itemNoun);
                 const hint = searching
                     ? '换个关键词试试'
-                    : (state.group === 'favorite'
-                        ? '在历史提示词上点爱心即可收藏'
-                        : '发送过的生图指令会自动保存在这里');
+                    : (category === 'instruction'
+                        ? (state.group === 'favorite'
+                            ? '在指令上点爱心即可收藏'
+                            : '去左侧工作区「提示词 → 指令」新建，再点「我的指令」选用')
+                        : (state.group === 'favorite'
+                            ? '在历史提示词上点爱心即可收藏'
+                            : '发送过的生图指令会自动保存在这里'));
                 return '<div class="prompt-list-panel__empty">' +
                     '<div class="prompt-list-panel__empty-title">' + title + '</div>' +
                     '<div class="prompt-list-panel__empty-hint">' + hint + '</div>' +
@@ -1048,12 +1062,12 @@ window.MagpieBatchCanvasParts.push(
         }
 
         function render() {
-            const total = promptLibraryRecords(state.group, state.keyword).length;
+            const total = promptLibraryRecords(state.group, state.keyword, category).length;
             layer.innerHTML =
                 '<div class="prompt-list-panel bc-prompt-lib" id="bcPromptLib">' +
                   '<div class="prompt-list-panel__header">' +
                     '<div class="prompt-list-panel__heading">' +
-                      '<span class="prompt-list-panel__title">提示词库</span>' +
+                      '<span class="prompt-list-panel__title">' + label + '</span>' +
                       '<span class="prompt-list-panel__count">' + total + '</span>' +
                     '</div>' +
                     '<div class="prompt-list-panel__heading-actions">' +
@@ -1062,15 +1076,15 @@ window.MagpieBatchCanvasParts.push(
                     '</div>' +
                   '</div>' +
                   '<div class="prompt-panel-tabs">' +
-                    tabHtml('history', '历史提示词',
-                        promptLibraryRecords('history', '').length) +
+                    tabHtml('history', '历史' + itemNoun,
+                        promptLibraryRecords('history', '', category).length) +
                     tabHtml('favorite', '我的收藏',
-                        promptLibraryRecords('favorite', '').length) +
+                        promptLibraryRecords('favorite', '', category).length) +
                   '</div>' +
                   '<div class="prompt-panel-search">' +
                     '<input type="text" class="prompt-panel-search__input" ' +
                       'id="bcPromptLibSearch" value="' + esc(state.keyword) + '" ' +
-                      'placeholder="搜索提示词..." autocomplete="off" />' +
+                      'placeholder="搜索' + itemNoun + '..." autocomplete="off" />' +
                   '</div>' +
                   '<div class="prompt-list-panel__list" id="bcPromptLibList">' +
                     listHtml() +
@@ -1149,7 +1163,7 @@ window.MagpieBatchCanvasParts.push(
                     String(r.id) === String(row.dataset.libRow));
                 if (record && typeof onPick === 'function') {
                     onPick(record.content);
-                    if (typeof toast === 'function') toast('已插入提示词');
+                    if (typeof toast === 'function') toast('已插入' + itemNoun);
                 }
             }
         }

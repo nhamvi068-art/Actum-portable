@@ -192,6 +192,138 @@ def _stop_turn(session_id):
     return True
 
 
+def _build_canvas_context(canvas):
+    """把画布当前图池整理成给 BatchCanvasAgent 的每轮系统提示上下文。"""
+    from .. import batch_canvas as batch_canvas_module
+
+    pool = batch_canvas_module.get_pool(_db(), canvas.get("id"))
+    main_id = pool.get("mainImageId")
+    refs = pool.get("refs") or []
+
+    slot_categories = {
+        "fourView": "主图", "person": "人物", "mood": "调性图",
+        "sellingPoint": "卖点图", "ref": "参考图",
+    }
+    ref_lines = []
+    main_int = None
+    if main_id is not None:
+        try:
+            main_int = int(main_id)
+        except (TypeError, ValueError):
+            main_int = None
+    if main_int is not None:
+        ref_lines.append("[图1] = 基准主图")
+    for index, raw in enumerate(refs):
+        if not isinstance(raw, dict) or raw.get("id") in (None, ""):
+            continue
+        try:
+            image_id = int(raw["id"])
+        except (TypeError, ValueError):
+            continue
+        if main_int is not None and image_id == main_int:
+            continue
+        category = raw.get("category") or slot_categories.get(
+            raw.get("slotType") or "ref", "参考图")
+        ref_lines.append("[图%d] = %s（%s）" % (
+            len(ref_lines) + 1,
+            raw.get("code") or ("REF_%02d" % (index + 1)),
+            raw.get("label") or category))
+
+    slot_lines = []
+    for raw in refs:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            image_id = int(raw.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if main_int is not None and image_id == main_int:
+            continue
+        slot_type = raw.get("slotType")
+        if slot_type not in slot_categories:
+            slot_type = "ref"
+        category = raw.get("category") or slot_categories[slot_type]
+        slot_lines.append("- %s（%s）：%s" % (
+            raw.get("code") or ("REF_%02d" % (len(slot_lines) + 1)),
+            category,
+            raw.get("label") or (category + " #" + str(len(slot_lines) + 1))))
+
+    params = canvas.get("params") or {}
+    raw_count = params.get("count")
+    try:
+        count = int(raw_count) if raw_count not in (None, "") else 0
+        count = max(1, min(count, 50)) if count else 0
+    except (TypeError, ValueError):
+        count = 0
+    return {
+        "refLines": ref_lines,
+        "slotLines": slot_lines,
+        "count": count,
+        "globalPrompt": canvas.get("globalPrompt") or "",
+    }
+
+
+def _fission_canvas_turn(db, session_id, turn_id, final_text, mode="replace"):
+    """batch-canvas 回合结束：把模型 JSON 裂变落卡并发 canvas.cards 事件。
+
+    复用 ``/api/batch/canvases/{id}/skill-generate`` 的卡片构造规则
+    （槽位分区、卖点图轮询、全局提示词），但由 chat 会话的回合挂钩驱动。
+    """
+    from .. import batch_canvas as batch_canvas_module
+    from .. import prompt_split
+    from ..gallery import _extract_card_entries, _write_cards
+
+    canvas = batch_canvas_module.get_canvas_by_session(db, session_id)
+    if not canvas:
+        return
+    canvas_id = canvas["id"]
+    entries = _extract_card_entries(final_text)
+    params = canvas.get("params") or {}
+    raw_count = params.get("count")
+    try:
+        count = int(raw_count) if raw_count not in (None, "") else 0
+        count = max(1, min(count, 50)) if count else 0
+    except (TypeError, ValueError):
+        count = 0
+    if count:
+        entries = entries[:count]
+    if not entries:
+        get_bus().publish(
+            session_id, "canvas.cards",
+            data={"count": 0, "cards": [], "mode": mode,
+                  "turnId": turn_id, "empty": True},
+            turnId=turn_id,
+        )
+        return
+
+    pool = batch_canvas_module.get_pool(db, canvas_id)
+    main_image_id = pool.get("mainImageId")
+    refs = [r for r in (pool.get("refs") or []) if r.get("selected") is not False]
+    common_ids, selling_ids = batch_canvas_module.split_pool_refs(
+        refs, main_image_id)
+    assigned_refs = batch_canvas_module.assign_ref_image_ids(
+        selling_ids or common_ids, len(entries))
+    cards = []
+    for index, entry in enumerate(entries):
+        per_card_refs = batch_canvas_module.card_refs(
+            main_image_id, common_ids, selling_ids, index)
+        cards.append({
+            "title": prompt_split.title_for(entry, index),
+            "prompt": entry.get("prompt") or "",
+            "mainImageId": main_image_id,
+            "refImageId": assigned_refs[index] if assigned_refs else None,
+            "overrides": {},
+            "params": {"refs": per_card_refs} if per_card_refs else {},
+        })
+    saved = _write_cards(db, canvas_id, cards, mode=mode)
+    get_bus().publish(
+        session_id, "canvas.cards",
+        data={"count": len(saved), "cards": saved, "mode": mode,
+              "turnId": turn_id},
+        turnId=turn_id,
+    )
+
+
 def register_chat_routes(app):
     """把对话相关的路由注册到 FastAPI 应用上。"""
 
@@ -649,7 +781,8 @@ def register_chat_routes(app):
 
     def _run_turn_background(db, session_id, turn_id, message_id, agent_name,
                              history, text, resolved_images, model, scope,
-                             skills=None):
+                             skills=None, canvas_context=None,
+                             canvas_mode="replace", store_turn_id=None):
         """在后台线程里跑一轮对话，把事件推到总线。
 
         流式生成是长任务 —— 放在请求线程里会一直占着连接。放到后台
@@ -657,6 +790,10 @@ def register_chat_routes(app):
 
         ``skills`` 是本轮被用户固定引用的技能名 —— 它们的 SKILL.md 全文
         会被注入系统提示，模型不必再调用工具去读。
+
+        ``canvas_context`` 是 batch-canvas Agent 的本轮图池上下文；
+        ``store_turn_id`` 用来给落卡后的 ``canvas.cards`` 事件打上
+        与 ``turn.persisted`` 相同的 turnId。
         """
         flag = runner.StopFlag()
         _register_turn(session_id, flag)
@@ -670,6 +807,7 @@ def register_chat_routes(app):
                     history, text, images=resolved_images, model=model,
                     scope=scope, should_stop=flag.stopped,
                     skills=skills_section, lib_path=_lib_path(),
+                    canvas_context=canvas_context,
                 )
             else:  # pragma: no cover - 自定义 Agent 没有流式实现时兜底
                 reply = agent.run(db, history, text, images=resolved_images,
@@ -707,6 +845,11 @@ def register_chat_routes(app):
                               tool_rounds=trace, usage=usage,
                               stop_reason=stop_reason)
             store.touch_session(db, session_id, model=model)
+
+            if agent_name == "batch-canvas":
+                _fission_canvas_turn(
+                    db, session_id, store_turn_id or turn_id,
+                    text_out, canvas_mode or "replace")
 
             # 落库之后再发一次「这一轮已经定稿」。
             #
@@ -913,6 +1056,21 @@ def register_chat_routes(app):
                 db, user_message.get("id"),
                 store.submission_fingerprint(text, images, model, scope))
 
+        # 批量画布的「文本生成」持续对话：把当前图池代号表 + 全局提示词
+        # 注入系统提示，回合结束后由落卡挂钩解析 JSON 裂变成卡片。
+        canvas_context = None
+        canvas_mode = ""
+        if agent_name == "batch-canvas":
+            from .. import batch_canvas as batch_canvas_module
+            canvas = batch_canvas_module.get_canvas_by_session(db, session_id)
+            if not canvas:
+                raise HTTPException(status_code=404, detail="画布不存在")
+            canvas_mode = str(body.get("mode") or "replace").strip().lower()
+            if canvas_mode not in ("append", "replace"):
+                canvas_mode = "replace"
+            canvas_context = _build_canvas_context(canvas)
+            scope = None  # 画布 Agent 不带图库检索工具，范围提示没有意义
+
         # 标题立刻落库 —— 不等这一轮跑完。
         #
         # 以前标题要等 ``touch_session``（在 ``_run_turn_background`` 里，
@@ -946,6 +1104,9 @@ def register_chat_routes(app):
                   assistant_message.get("id") if assistant_message else 0,
                   agent_name, history, text, resolved_images, model, scope,
                   skills),
+            kwargs={"canvas_context": canvas_context,
+                    "canvas_mode": canvas_mode,
+                    "store_turn_id": turn_id},
             daemon=True,
         )
         thread.start()

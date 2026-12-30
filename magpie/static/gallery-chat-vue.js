@@ -378,7 +378,10 @@
                 // 之后池子才变，那条广播能覆盖；但用户先进来、池子早就
                 // 有图了（刷新页面回来就是这种），广播在订阅之前就发过
                 // 了 —— 助手得自己来拉一次。
-                if (workspaceMode.value === 'batch') pullBatchPool();
+                if (workspaceMode.value === 'batch') {
+                    pullBatchPool();
+                    pullBatchChatSession();
+                }
             }
 
             /**
@@ -555,6 +558,7 @@
                         // Reusing the same references would leave the
                         // rendered text frozen at the first frame.
                         syncTimelineFromStream();
+                        maybeBackfillRemoteUserTurns();
                         pickUpFinishedTurns();
                         nextTick(scrollToBottom);
                     },
@@ -586,6 +590,12 @@
             // the server once.
             const finishedTurns = new Set();
             let pickingUp = false;
+            // 流里出现、但时间线里没有对应问题气泡的回答轮次(画布文本
+            // 生成同一会话发来的)。交给 maybeBackfillRemoteUserTurns
+            // 补拉历史把问题补齐。
+            const remoteOrphanTurnIds = new Set();
+            let remoteBackfillInFlight = false;
+            let remoteBackfillRequested = false;
 
             /**
              * 把刚跑完的那一轮从服务器重新读一遍。
@@ -1563,6 +1573,12 @@
                 streamTurns.forEach((turn) => {
                     if (!merged.has(turn.turnId)) {
                         merged.add(turn.turnId);
+                        // 记下「孤儿回答」—— 流里有回答、时间线里却没有
+                        // 对应的问题。它来自画布文本生成（同一会话的另一
+                        // 个界面发的消息），SSE 只带回答增量。记下来交给
+                        // maybeBackfillRemoteUserTurns 补拉历史，把问题
+                        // 气泡补齐，两边显示就完全一致了。
+                        remoteOrphanTurnIds.add(turn.turnId);
                         next.push({
                             kind: 'assistant',
                             turn: buildTurn(turn, persistedTurnFor(turn.turnId)) || turn,
@@ -2998,6 +3014,8 @@
                 bindWorkspaceListener();
                 // 订阅池子变更 —— 画布那边改了池子，助手跟着对齐引用。
                 bindPoolListener();
+                // 订阅画布文本会话变更 —— 画布切会话/新建时助手跟随同一条。
+                bindBatchChatSessionListener();
                 // 欢迎界面要知道当前检索范围里有多少张图 —— 先拿它，
                 // 面板打开时就不是空白了。
                 bindScopeListener();
@@ -3016,6 +3034,11 @@
                 // 干净的空对话 —— 欢迎界面、光球、引导列表，都指向「从
                 // 这里开始」。
                 await newSession();
+                // 批量模式下刷新回来要跟随画布的文本会话 —— 上面的
+                // newSession 落在了空会话上，画布的广播可能已发过，
+                // 主动拉一次对齐（不在批量模式时 pullBatchChatSession
+                // 自己会跳过，不影响普通模式「停在新对话」的规矩）。
+                pullBatchChatSession();
             }
 
             /**
@@ -3043,6 +3066,7 @@
                     // 回调已经跑过一次，那时候还不是批量模式）。
                     // 这里再拉一次，用户不用切来切去。
                     pullBatchPool();
+                    pullBatchChatSession();
                 });
             }
 
@@ -3065,6 +3089,89 @@
                 window.addEventListener('magpie:batch-pool', onPoolEvent);
             }
 
+            /**
+             * 画布文本生成的轮次在助手时间线里是「孤儿回答」时补拉历史。
+             *
+             * SSE 只带 agent.start 之后的回答增量，问题文本不在流里，
+             * 所以画布里发的消息在助手这边只能先看到回答、看不到问题。
+             * 检测到孤儿轮次就整会话重拉一次（reloadTimeline），问题
+             * 气泡随历史一起回来，和画布侧显示完全一致。本画布自己
+             * 发的消息先在时间线里有 pending 用户气泡，不会记孤儿，
+             * 不会误触发。
+             */
+            async function maybeBackfillRemoteUserTurns() {
+                if (!remoteOrphanTurnIds.size) return;
+                if (remoteBackfillInFlight) {
+                    remoteBackfillRequested = true;
+                    return;
+                }
+                remoteBackfillInFlight = true;
+                const sidAtStart = sessionId.value;
+                try {
+                    await reloadTimeline();
+                } catch (err) { /* 忽略，下次 onUpdate 还会再触发 */ }
+                finally {
+                    remoteBackfillInFlight = false;
+                }
+                remoteOrphanTurnIds.clear();
+                if (remoteBackfillRequested
+                        && String(sessionId.value || '') === String(sidAtStart || '')) {
+                    remoteBackfillRequested = false;
+                    maybeBackfillRemoteUserTurns();
+                } else {
+                    remoteBackfillRequested = false;
+                }
+            }
+
+            let batchChatSessionListenerBound = false;
+
+            /**
+             * 画布绑定的文本会话变了 → 图库助手跟随同一条会话。
+             *
+             * 只在批量画布模式下跟随：普通模式下助手有自己的会话，
+             * 不该被画布拽走。跟随时走 openSession（历史+流+引用全套
+             * 都切对），已在同一会话则不动 —— 画布每次发送前的
+             * ensure 也会广播同一 sid，靠画布侧去重 + 这里的守卫双保险。
+             * 注意：用户在助手侧手动新建对话后 sessionId 会变，
+             * 下次画布会话变化（切画布/新建/切历史）会重新跟随回来。
+             */
+            function onBatchChatSessionEvent(event) {
+                const detail = (event && event.detail) || {};
+                const targetSid = String(detail.sessionId || '');
+                if (!targetSid) return;
+                if (!isBatchMode()) return;
+                if (String(sessionId.value || '') === targetSid) return;
+                openSession(targetSid).catch(() => {});
+                // 顺手刷新标题/历史列表（含这条画布会话）。
+                loadSessions();
+            }
+
+            function bindBatchChatSessionListener() {
+                if (batchChatSessionListenerBound) return;
+                batchChatSessionListenerBound = true;
+                window.addEventListener('magpie:batch-chat-session',
+                    onBatchChatSessionEvent);
+            }
+
+            /**
+             * 主动拉一次画布当前会话并跟随（广播错过时的兜底）。
+             *
+             * 广播是画布 → 助手的单向通知：助手晚挂监听、或刚刷新完
+             * 被 startup 的 newSession() 带到空会话上时，广播已经发过
+             * 了，只能自己来拉。画布还没加载完（没有 skillSessionId）
+             * 时不动 —— 它绑定完成会自己广播。
+             */
+            function pullBatchChatSession() {
+                if (!isBatchMode()) return;
+                const canvas = window.MagpieBatchCanvas;
+                if (!canvas || !canvas.state) return;
+                const targetSid = String(canvas.state.skillSessionId || '');
+                if (!targetSid) return;
+                if (String(sessionId.value || '') === targetSid) return;
+                openSession(targetSid).catch(() => {});
+                loadSessions();
+            }
+
             onMounted(startup);
 
             // 面板被拆掉重建时（对话抽屉关掉再打开）Vue 会卸载这个
@@ -3075,6 +3182,11 @@
                 if (poolListenerBound) {
                     window.removeEventListener('magpie:batch-pool', onPoolEvent);
                     poolListenerBound = false;
+                }
+                if (batchChatSessionListenerBound) {
+                    window.removeEventListener('magpie:batch-chat-session',
+                        onBatchChatSessionEvent);
+                    batchChatSessionListenerBound = false;
                 }
                 if (typeof unsubscribeSkills === 'function') {
                     unsubscribeSkills();

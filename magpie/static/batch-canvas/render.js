@@ -164,15 +164,16 @@ window.MagpieBatchCanvasParts.push(
     const REGION_RENDERERS = {
         error: { render: renderErrorBanner, bind: bindErrorBanner },
         toolbar: { render: renderToolbar, bind: bindToolbar },
-        prompt: { render: renderPromptPanel, bind: bindPromptPanels },
+        prompt: { render: renderPromptPanel, bind: bindPromptRegion },
         refpool: { render: renderRefPool, bind: bindRefPool },
+        genbar: { render: renderGenBar, bind: bindGenBar },
         cards: { render: renderCards, bind: bindCardsRegion },
         undo: { render: renderUndoBar, bind: bindUndoBar },
     };
 
     /** 区域的**渲染顺序** —— 决定 DOM 里的先后。 */
-    const REGION_ORDER = ['error', 'toolbar', 'prompt', 'refpool', 'cards',
-        'undo'];
+    const REGION_ORDER = ['error', 'toolbar', 'prompt', 'refpool', 'genbar',
+        'cards', 'undo'];
 
     /**
      * 立刻重画整块画布。
@@ -386,13 +387,24 @@ window.MagpieBatchCanvasParts.push(
                 // 已存在区域，插在它前面；没有就追加到末尾。
                 insertRegion(host, name, html);
             } else {
-                // 区域根节点**已经在** —— 只换里面的内容。
+                // 区域根节点**已经在** —— 整节点替换，而不是只换 innerHTML。
                 //
-                // ⚠️ 换 ``innerHTML`` 会把该区域里节点的 DOM 状态
-                // 抹掉（textarea 里正在打的字）。所以调用方要**自己**
-                // 判断能不能整块换 —— 正在打字的区域要走「就地更新」
-                // 那条路（见 ``markCardDetached`` / ``renderParamsBar``）。
-                if (existing.innerHTML !== html) existing.innerHTML = html;
+                // ⚠️ ``html`` 本身就包含区域根节点（例如带
+                // ``data-bc-region="prompt"`` 的面板）。若把 ``html`` 写进
+                // ``existing.innerHTML``，已有面板里会再套一个同款面板：
+                // 多一层边框、双倍内边距，看起来就是「现有的框外面又加了
+                // 一个框」，并吞掉一圈可用宽度。区域重绘很常见（新建对话 /
+                // 切换历史后 scheduleRender(['prompt'])），所以这个嵌套会
+                // 在第一次区域重画后立刻出现。
+                //
+                // 换 ``innerHTML``/整节点都会抹掉区域内节点的 DOM 状态
+                // （textarea 里正在打的字）—— 调用方要**自己**判断能不能
+                // 整块换 —— 正在打字的区域要走「就地更新」那条路（见
+                // ``markCardDetached`` / ``renderParamsBar``）。焦点由
+                // 上面的 captureFocus/restoreFocus 兜底恢复。
+                //
+                // 替换最外层节点还能顺带消除旧代码已套出来的嵌套副本。
+                replaceRegionNode(existing, html);
             }
             // 重画之后要把监听器**挂回去** —— 节点是新的。
             if (region.bind) region.bind(host);
@@ -400,6 +412,31 @@ window.MagpieBatchCanvasParts.push(
         });
         restoreCanvasScroll(host, top);
         restoreFocus(host, focus);
+    }
+
+    /**
+     * 用新渲染的区域根节点整体替换旧根节点。
+     *
+     * ``html`` 是完整的区域 markup（根节点自带 ``data-bc-region``），
+     * 所以必须 ``replaceChild`` 而不是写 ``innerHTML`` —— 后者会把
+     * 新根节点塞进旧根节点里，造成双层面板（两圈边框、双倍内边距），
+     * 视觉上就是「现有框外面又多一个框」并向内缩。整体替换最外层
+     * 节点同时清掉历史上已套娃的嵌套副本。``html`` 为空时（error
+     * 区域无错误）直接移除旧节点。
+     */
+    function replaceRegionNode(existing, html) {
+        const wrap = document.createElement('div');
+        wrap.innerHTML = html || '';
+        const node = wrap.firstElementChild;
+        if (!node) {
+            if (existing.parentNode) {
+                existing.parentNode.removeChild(existing);
+            }
+            return;
+        }
+        if (existing.parentNode) {
+            existing.parentNode.replaceChild(node, existing);
+        }
     }
 
     /** 把一个新区域插到它在 ``REGION_ORDER`` 里该在的位置。 */
@@ -568,18 +605,10 @@ window.MagpieBatchCanvasParts.push(
     /**
      * 画布级的生成参数（模型 / 宽高比 / 分辨率 / 数量）。
      *
-     * **它现在住在提示词面板里** —— 跟参考版一样，「生成参数」和
-     * 「全局提示词」合成**一块**「全局提示词与默认参数」。
-     *
-     * 为什么合并：之前是两个独立的大白框，一上一下占掉半屏。
-     * 但它们其实是**一件事的两半** —— 参数决定「怎么生成」，
-     * 提示词决定「生成什么」，用户是**一起**定的。摆成两块，
-     * 用户改一个参数就得在两块之间来回扫。
-     *
-     * 画布上**不再有「生图需求」**了 —— 提示词从图库助手那边来：
-     * 画布「一键引用」把主图和参考图钉到助手的输入框，助手照着它们
-     * 写出提示词，再用「裂变成卡片」把提示词送回画布。画布这边只管
-     * **参数**和**参考图**。
+     * **它现在住在参考图池下方的生成栏里**（``renderGenBar``），和
+     * 「新增卡片」「生成未完成」同一行 —— 参数决定「怎么生成」，
+     * 本来就该贴着真正触发生成的按钮，而不是挂在全局提示词面板上
+     * 让用户改完比例还要滚回去找生成按钮。
      *
      * 「全局参数 + 单卡可改」：这里改的是**默认值**。每张卡片还有
      * 自己的参数控件，改卡片只影响那一张。
@@ -596,9 +625,8 @@ window.MagpieBatchCanvasParts.push(
     /**
      * 参数条的内容。
      *
-     * 现在是**内联**在提示词面板那一行里的 —— 所以这里**不再有**
-     * 自己的标题行（标题由面板统一给：「全局提示词与默认参数」），
-     * 只留「默认参数：」这个前缀 + 控件。
+     * 现在是**内联**在生成栏那一行里的 —— 所以这里**不再有**
+     * 自己的标题行，只留「默认参数：」这个前缀 + 控件。
      *
      * ``isInline`` 只控制那行前缀的措辞：内联时叫「默认参数：」，
      * 独立成块时叫「生成参数」。
@@ -752,9 +780,167 @@ window.MagpieBatchCanvasParts.push(
         return Math.floor(ms / 1000) + 's';
     }
 
+    /** 思考过程折叠面板 —— 流式过程中显示思考与正文预览。 */
+    function renderSkillStream() {
+        if (!State.skillBusy) return '';
+        const thinking = State.skillThinking || '';
+        const preview = State.skillPreview || '';
+        const elapsed = skillElapsedText();
+        return '<div class="bc-skill-stream' +
+            (State.skillBusy ? ' is-live' : '') + '" id="bcSkillStream">' +
+          '<button type="button" class="bc-skill-stream__head" id="bcSkillThinkingHead">' +
+            '<span class="bc-skill-stream__dot' +
+              (State.skillBusy ? ' is-running' : '') + '"></span>' +
+            '<span class="bc-skill-stream__label">' +
+              (State.skillBusy
+                ? (thinking ? '思考中…' : '等待模型响应…')
+                : (thinking ? '已思考' : '生成过程')) +
+            '</span>' +
+            (elapsed
+              ? '<span class="bc-skill-stream__elapsed">' + elapsed + '</span>'
+              : '') +
+            '<span class="bc-skill-stream__arrow">' +
+              (State.skillThinkingOpen ? '▾' : '▸') + '</span>' +
+          '</button>' +
+          (State.skillThinkingOpen
+            ? '<div class="bc-skill-stream__body">' +
+                (thinking
+                  ? '<div class="bc-skill-stream__thinking">' +
+                      esc(thinking) + '</div>'
+                  : '') +
+                (preview
+                  ? '<div class="bc-skill-stream__preview">' +
+                      esc(preview) + '</div>'
+                  : '') +
+              '</div>'
+            : '') +
+        '</div>';
+    }
+
+    /** 历史对话下拉菜单 —— 从头部图标按钮锚定展开（与图库助手同款，
+     *  不是把对话流往下推的面板）。删除沿用助手的就地两步确认。 */
+    function renderSkillHistory() {
+        if (!State.skillHistoryOpen || State.skillBusy) return '';
+        const list = State.skillSessions || [];
+        let body;
+        if (State.skillHistoryLoading && !list.length) {
+            body = '<div class="chat-history-empty">加载中…</div>';
+        } else if (!list.length) {
+            body = '<div class="chat-history-empty">' +
+                '还没有历史对话 —— 点新建后，旧对话会留在这里。</div>';
+        } else {
+            body = list.map((item) => {
+                const current = !!item.current
+                    || item.id === State.skillSessionId;
+                const when = String(item.updatedAt || '').slice(0, 10);
+                const confirming = State.skillHistoryConfirmId === item.id;
+                return '<div class="chat-history-row' +
+                    (current ? ' is-active' : '') + '">' +
+                  '<div class="chat-history-main" ' +
+                    'data-skill-history-open="' + esc(item.id) + '" ' +
+                    'title="' + esc(item.title || '未命名对话') + '">' +
+                    '<div class="chat-history-title">' +
+                      esc(item.title || '未命名对话') + '</div>' +
+                    '<div class="chat-history-meta">' +
+                      (item.messageCount || 0) + ' 条消息' +
+                      (when ? ' · ' + esc(when) : '') +
+                    '</div>' +
+                  '</div>' +
+                  (confirming
+                    ? '<div class="chat-history-confirm">' +
+                        '<button type="button" ' +
+                          'class="chat-history-confirm__btn is-ok" ' +
+                          'data-skill-history-del-confirm="' +
+                          esc(item.id) + '" ' +
+                          'title="确认删除" aria-label="确认删除">✓</button>' +
+                        '<button type="button" ' +
+                          'class="chat-history-confirm__btn" ' +
+                          'data-skill-history-del-cancel="1" ' +
+                          'title="取消" aria-label="取消删除">✕</button>' +
+                      '</div>'
+                    : '<button type="button" class="chat-history-delete" ' +
+                        'data-skill-history-del="' + esc(item.id) + '" ' +
+                        'title="删除这条对话" aria-label="删除这条对话">' +
+                        '<svg viewBox="0 0 24 24" fill="none" ' +
+                          'stroke="currentColor" stroke-width="1.9" ' +
+                          'stroke-linecap="round" stroke-linejoin="round" ' +
+                          'aria-hidden="true">' +
+                          '<path d="M3 6h18"/>' +
+                          '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>' +
+                          '<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
+                          '<path d="M10 11v6"/><path d="M14 11v6"/>' +
+                        '</svg>' +
+                      '</button>') +
+                '</div>';
+            }).join('');
+        }
+        return '<div class="chat-history-menu bc-skill-history-menu" ' +
+            'id="bcSkillHistory">' +
+            '<div class="chat-history-head">' +
+              '<span>历史对话</span>' +
+              '<span class="bc-skill-history__hint">只显示这张画布</span>' +
+            '</div>' +
+            '<div class="chat-history-list">' + body + '</div>' +
+          '</div>';
+    }
+
+    /**
+     * 画布文本生成的对话流：历史气泡 + 本轮进行中的思考 / 正文 / 错误。
+     *
+     * 和图库助手共用同一条 ``chat_sessions`` 会话，所以这里呈现的就是
+     * 助手历史里那条「画布 · xxx」对话；刷新页面、切走再切回来都在。
+     */
+    function renderSkillThread() {
+        const messages = State.skillMessages || [];
+        const bubbles = messages.map((msg) => {
+            if (msg.role === 'system') {
+                return '<div class="bc-chat-bubble bc-chat-bubble--system">' +
+                    esc(msg.text || '') + '</div>';
+            }
+            if (msg.role === 'user') {
+                return '<div class="bc-chat-bubble bc-chat-bubble--user">' +
+                    '<div class="bc-chat-bubble__role">我</div>' +
+                    '<div class="bc-chat-bubble__text">' +
+                      esc(msg.text || '') + '</div>' +
+                  '</div>';
+            }
+            const status = msg.status || 'done';
+            const isError = status === 'error' || !!msg.error;
+            const busy = status === 'generating' || status === 'running';
+            const thinking = msg.reasoning || '';
+            const text = msg.text || '';
+            return '<div class="bc-chat-bubble bc-chat-bubble--assistant' +
+                  (isError ? ' is-error' : '') + (busy ? ' is-live' : '') + '">' +
+                '<div class="bc-chat-bubble__role">画布助手' +
+                  (busy ? ' · 生成中…' : '') + '</div>' +
+                (thinking
+                  ? '<details class="bc-chat-bubble__thinking">' +
+                      '<summary>思考过程</summary>' +
+                      '<div>' + esc(thinking) + '</div>' +
+                    '</details>'
+                  : '') +
+                (isError
+                  ? '<div class="bc-chat-bubble__error">' +
+                      esc(msg.error || '生成失败') + '</div>'
+                  : (text
+                    ? '<div class="bc-chat-bubble__text">' + esc(text) + '</div>'
+                    : (busy
+                      ? '<div class="bc-chat-bubble__text">等待模型响应…</div>'
+                      : ''))) +
+              '</div>';
+        }).join('');
+        return '<div class="bc-chat-thread' +
+            (messages.length ? '' : ' is-empty') + '" id="bcSkillThread">' +
+            (bubbles || '<div class="bc-chat-thread__empty">' +
+              '写下要求，生成提示词并裂变成卡片；之后可以继续追问修改。</div>') +
+            '</div>' + renderSkillStream();
+    }
+
     function renderPromptPanel() {
         const mode = promptMode();
         const isGlobal = mode === 'global';
+        const isFission = mode === 'fission';
+        const isSkill = mode === 'skill';
         const text = isGlobal ? (State.globalPrompt || '')
             : (State.fissionDraft || '');
         const dirty = globalPromptDirty();
@@ -770,19 +956,26 @@ window.MagpieBatchCanvasParts.push(
             '<div class="bc-prompt-panel" id="bcPromptPanel" ' +
               'data-bc-region="prompt">' +
               '<div class="bc-prompt-panel-head">' +
-                // 标题说清这一块管**两件事** —— 提示词 + 默认参数。
-                '<span class="bc-prompt-panel-title">全局提示词与默认参数</span>' +
-                // 两个模式之间的切换 —— 它们是同一个位置上的两种用途。
+                // 标题只说提示词 —— 默认参数已拆到参考图池下方的生成栏
+                // （renderGenBar），和「新增卡片 / 生成未完成」同一行。
+                '<span class="bc-prompt-panel-title">全局提示词</span>' +
+                // 三种用途各占一个页签 —— 每次只显示当前页的内容，
+                // 「立即同步」和「生成并裂变」两个主按钮不会同屏抢眼。
                 '<span class="bc-prompt-modes" role="tablist">' +
+                  '<button class="bc-prompt-mode' +
+                    (isSkill ? ' bc-prompt-mode--on' : '') +
+                    '" id="bcPromptModeSkill" data-prompt-mode="skill"' +
+                    ' role="tab" aria-selected="' + (isSkill ? 'true' : 'false') +
+                    '">文本生成</button>' +
                   '<button class="bc-prompt-mode' +
                     (isGlobal ? ' bc-prompt-mode--on' : '') +
                     '" id="bcPromptModeGlobal" data-prompt-mode="global"' +
                     ' role="tab" aria-selected="' + (isGlobal ? 'true' : 'false') +
                     '">全局提示词</button>' +
                   '<button class="bc-prompt-mode' +
-                    (!isGlobal ? ' bc-prompt-mode--on' : '') +
+                    (isFission ? ' bc-prompt-mode--on' : '') +
                     '" id="bcPromptModeFission" data-prompt-mode="fission"' +
-                    ' role="tab" aria-selected="' + (!isGlobal ? 'true' : 'false') +
+                    ' role="tab" aria-selected="' + (isFission ? 'true' : 'false') +
                     '">裂变成卡片</button>' +
                 '</span>' +
                 (isGlobal
@@ -830,27 +1023,59 @@ window.MagpieBatchCanvasParts.push(
                             : '○ 实时同步已关闭') +
                       '</span>'
                     : '') +
-                // 生成参数 —— **内联**在这一行的右边。
+                // 文本生成页的会话操作 —— 和「文本生成」页签同一行（面板头）。
                 //
-                // 为什么不再单独占一块：参数决定「怎么生成」，提示词
-                // 决定「生成什么」，用户是**一起**定的。摆成两块，
-                // 改个比例就得在两块之间来回扫，还白占半屏。
-                //
-                // 它仍然有独立的 ``#bcParamsPanel`` —— 换型号时只重画
-                // 这一小块（``renderParamsBar``），不会把用户正在输入
-                // 的提示词冲掉。
-                '<div class="bc-prompt-panel-params" id="bcParamsPanel">' +
-                  paramsPanelInner(true) +
-                '</div>' +
+                // 「追加到画布」用的是和全局页「实时同步」**同一款滑块开关**
+                // （``.bc-switch``）—— 同一面板里两种开关长相不同，用户
+                // 得重新猜哪个是开关。新卡片是追加还是替换就是一个持续状态，
+                // 正是滑块的语义；关掉时本轮结果整批替换画布卡片。
+                (isSkill
+                    ? '<span class="bc-prompt-head-actions">' +
+                      '<label class="bc-switch" title="开着 = 本轮新卡片追加到画布末尾；关掉 = 整批替换画布现有卡片">' +
+                        '<input type="checkbox" id="bcSkillAppend"' +
+                          (State.skillMode === 'append' ? ' checked' : '') +
+                          (State.skillBusy ? ' disabled' : '') + ' />' +
+                        '<span class="bc-switch__track" aria-hidden="true">' +
+                          '<span class="bc-switch__thumb"></span></span>' +
+                        '<span class="bc-switch__label">追加到画布</span>' +
+                      '</label>' +
+                      '<button type="button" class="chat-icon-btn" ' +
+                        'id="bcSkillNewChat"' +
+                        (State.skillBusy ? ' disabled' : '') +
+                        ' title="新建对话" aria-label="新建对话">' +
+                        '<svg viewBox="0 0 24 24" fill="none" ' +
+                          'stroke="currentColor" stroke-width="1.9" ' +
+                          'stroke-linecap="round" stroke-linejoin="round" ' +
+                          'aria-hidden="true">' +
+                          '<path d="M12 20h9"/>' +
+                          '<path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>' +
+                        '</svg>' +
+                      '</button>' +
+                      '<div class="chat-history-anchor">' +
+                        '<button type="button" class="chat-icon-btn' +
+                          (State.skillHistoryOpen && !State.skillBusy
+                            ? ' is-active' : '') + '" ' +
+                          'id="bcSkillHistoryBtn"' +
+                          (State.skillBusy ? ' disabled' : '') +
+                          ' title="历史对话" aria-label="历史对话">' +
+                          '&#9776;</button>' +
+                        renderSkillHistory() +
+                      '</div>' +
+                    '</span>'
+                    : '') +
               '</div>' +
-              '<textarea class="bc-prompt-textarea" id="bcPromptTextarea" ' +
-                'rows="3" placeholder="' +
-                (isGlobal
+              // 主文本框只在全局 / 裂变页出现 —— 文本生成页自带需求
+              // 输入栏，留一个空的大框只会把层级搅浑。
+              (isSkill
+                ? ''
+                : '<textarea class="bc-prompt-textarea" id="bcPromptTextarea" ' +
+                  'rows="3" placeholder="' +
+                  (isGlobal
                     ? '例：把 @图2 场景中的产品替换成 @图1 的白色剃须刀，' +
                       '保持原有场景光影与透视一致'
                     : '粘一段提示词 —— 每组之间空一行，或者用 1. 2. 3. 编号，' +
                       '也可以直接粘助手给的 JSON。') +
-                '">' + esc(text) + '</textarea>' +
+                  '">' + esc(text) + '</textarea>') +
               // 提示词库入口 ──────────────────────────────
               //
               // 这一行只剩**一个**入口。变量按钮（``@图N``）和两句模板
@@ -861,124 +1086,72 @@ window.MagpieBatchCanvasParts.push(
               // 这是图库输入栏那个「⋯ → 我的提示词」的同一个窗口
               // （``MagpiePromptManager``）—— 全局提示词是最需要复用
               // 旧提示词的地方，用户多半已经在别处写过一遍。
-              (isGlobal
-                ? '<div class="bc-skill-bar">' +
-                    '<button type="button" class="chat-skill-btn bc-skill-btn' +
-                      (State.skillName ? ' is-active' : '') +
-                      '" id="bcSkillBtn"' +
-                      (State.skillBusy ? ' disabled' : '') +
-                      ' title="' +
-                        (State.skillName
-                          ? '已选技能：' +
-                            esc(skillLabelFor(State.skillName)) + ' · 点击更换'
-                          : '选择要使用的 Skill（可不选，不选时直接在下方填写文字需求）') +
-                      '" aria-label="' +
-                        (State.skillName
-                          ? '技能（已选 1 个）' : '技能') + '">' +
-                      '<svg class="chat-skill-btn__icon" viewBox="0 0 24 24" ' +
-                        'fill="none" stroke="currentColor" stroke-width="1.9" ' +
-                        'stroke-linecap="round" stroke-linejoin="round" ' +
-                        'aria-hidden="true">' +
-                        '<rect x="3" y="3" width="7" height="7" rx="1.5"/>' +
-                        '<rect x="14" y="3" width="7" height="7" rx="1.5"/>' +
-                        '<rect x="3" y="14" width="7" height="7" rx="1.5"/>' +
-                        '<rect x="14" y="14" width="7" height="7" rx="1.5"/>' +
-                      '</svg>' +
-                      '<span class="bc-skill-btn__name">' +
-                        (State.skillName
-                          ? esc(skillLabelFor(State.skillName))
-                          : '选择 Skill') +
-                      '</span>' +
-                      '<span class="bc-skill-btn__caret">▾</span>' +
-                      (State.skillName
-                        ? '<span class="chat-skill-btn__badge">1</span>'
-                        : '') +
-                    '</button>' +
-                    '<span class="bc-skill-bar__model" id="bcSkillModel" ' +
-                      'title="图库助手当前配置的文本模型（设置 → 模型预设 → 文本）">' +
-                      '文本模型：' +
-                      esc(State.textModelName ||
-                          String(State.textModel || '').split('::').pop() ||
-                          '默认') +
-                    '</span>' +
-                    '<button class="bc-btn bc-btn--primary bc-skill-generate" ' +
-                      'id="bcSkillGenerate"' +
-                      (!State.skillBusy
-                        && (String(State.skillInput || '').trim()
-                            || (State.skillName
-                                && (poolRefs().length || mainImageId()))
-                            ? '' : ' disabled')) +
-                      ' title="' +
-                      (State.skillName
-                        ? '按选中的 Skill 生成提示词并自动裂变成卡片'
-                        : (String(State.skillInput || '').trim()
-                            ? '直接按下方文字需求生成提示词并裂变成卡片（不使用 Skill）'
-                            : '填写下方文字需求就能直接生成（Skill 可不选），'
-                              + '或先选一个 Skill')) + '">' +
-                      (State.skillBusy ? '生成中…' : '生成并裂变') +
-                    '</button>' +
-                    (State.skillBusy
-                      ? '<button class="bc-btn bc-skill-stop" ' +
-                        'id="bcSkillStop">停止</button>'
-                      : '') +
-                  '</div>' +
-                  // 对话式补充要求输入栏 —— 它只喂给选中的 Skill，
-                  // 不碰全局提示词（全局提示词是给卡片拼提示词用的）。
-                  '<div class="bc-skill-composer">' +
-                    renderSkillComposerRefs() +
-                    '<textarea class="bc-skill-composer__input" ' +
-                      'id="bcSkillInput" rows="2" ' +
-                      (State.skillBusy ? ' disabled' : '') +
-                      ' placeholder="' +
-                      (State.skillName
-                        ? '给「' + esc(skillLabelFor(State.skillName)) +
-                          '」补充要求，例如：保持白色背景，[图1] 的产品不变…'
-                        : '写下这次生成的要求，例如：保持白色背景，[图1] 的产品不变…（可不选 Skill）') +
-                      '">' + esc(State.skillInput || '') + '</textarea>' +
-                    '<div class="bc-skill-composer__foot">' +
-                      '<span class="bc-skill-composer__hint">' +
-                        '只对本次生成生效，不会改动全局提示词与卡片' +
-                      '</span>' +
-                      (State.skillBusy
-                        ? '<button type="button" class="bc-btn bc-skill-stop" ' +
-                          'id="bcSkillComposerStop">停止</button>'
-                        : '') +
-                    '</div>' +
-                  '</div>' +
-                  (State.skillThinking || State.skillPreview || State.skillBusy
-                    ? '<div class="bc-skill-stream' +
-                        (State.skillBusy ? ' is-live' : '') +
-                        '" id="bcSkillStream">' +
-                        '<button type="button" class="bc-skill-stream__head' +
-                          (State.skillBusy ? ' is-live' : '') +
-                          '" id="bcSkillThinkingHead">' +
-                          '<span class="bc-skill-stream__dot' +
-                            (State.skillBusy ? ' is-running' : '') +
-                            '"></span>' +
-                          '<span class="bc-skill-stream__label">' +
-                            (State.skillBusy
-                              ? (State.skillThinking ? '思考中…'
-                                : '等待模型响应…')
-                              : (State.skillThinking ? '已思考'
-                                : '生成过程')) +
-                          '</span>' +
-                          '<span class="bc-skill-stream__elapsed">' +
-                            skillElapsedText() +
-                          '</span>' +
-                          '<span class="bc-skill-stream__arrow">' +
-                            (State.skillThinkingOpen ? '▾' : '▸') +
-                          '</span>' +
+              (isSkill
+                // 文本生成页：对话流 + 输入栏（会话操作已上移到面板头那一行，
+                // 文本模型贴在脚注的「生成并裂变」前面 —— 不再单独有一条对话头）。
+                ? '<div class="bc-skill-chat">' +
+                    renderSkillThread() +
+                    '<div class="bc-skill-composer">' +
+                      renderSkillComposerRefs() +
+                      '<textarea class="bc-skill-composer__input" ' +
+                        'id="bcSkillInput" rows="2" ' +
+                        (State.skillBusy ? ' disabled' : '') +
+                        ' placeholder="' +
+                          (State.skillMessages.length
+                            ? '继续追问，例如：第二张把背景换成暖色调…'
+                            : '写下这次生成的要求，例如：保持白色背景，[图1] 的产品不变…') +
+                        '">' + esc(State.skillInput || '') + '</textarea>' +
+                      '<div class="bc-skill-composer__foot">' +
+                        // 「我的指令」—— 与左侧工作区「提示词 → 指令」共用
+                        // 同一套预设存储，挑一条插进上方需求输入栏。它是
+                        // 输入栏脚注里的次级入口，和右侧的主按钮同一行、
+                        // 同一高度，不再单独占一条工具栏。
+                        '<button type="button" class="bc-chat-cmd-btn"' +
+                          ' data-open-instruction-library' +
+                          (State.skillBusy ? ' disabled' : '') +
+                          ' title="打开我的指令，挑一条插到上方需求输入栏">' +
+                          '<svg viewBox="0 0 24 24" width="13" height="13" ' +
+                            'fill="none" stroke="currentColor" stroke-width="1.9" ' +
+                            'stroke-linecap="round" stroke-linejoin="round" ' +
+                            'aria-hidden="true">' +
+                            '<rect x="3" y="3" width="7" height="7" rx="1.5"/>' +
+                            '<rect x="14" y="3" width="7" height="7" rx="1.5"/>' +
+                            '<rect x="3" y="14" width="7" height="7" rx="1.5"/>' +
+                            '<rect x="14" y="14" width="7" height="7" rx="1.5"/>' +
+                          '</svg>' +
+                          '<span>我的指令</span>' +
                         '</button>' +
-                        (State.skillThinkingOpen
-                          ? '<div class="bc-skill-stream__body">' +
-                              '<div class="bc-skill-stream__thinking">' +
-                                esc(State.skillThinking || '') + '</div>' +
-                              '<div class="bc-skill-stream__preview">' +
-                                esc(State.skillPreview || '') + '</div>' +
-                            '</div>'
+                        '<span class="bc-skill-composer__hint">' +
+                          '每轮带上当前图池；本轮结果' +
+                          (State.skillMode === 'append' ? '追加到' : '替换为') +
+                          '画布卡片' +
+                        '</span>' +
+                        '<span class="bc-skill-composer__spacer"></span>' +
+                        (State.skillBusy
+                          ? '<button type="button" class="bc-btn bc-skill-stop" ' +
+                            'id="bcSkillStop">停止</button>'
                           : '') +
-                      '</div>'
-                    : '')
+                        '<span class="bc-skill-model" id="bcSkillModel" ' +
+                          'title="图库助手当前配置的文本模型（设置 → 模型预设 → 文本）">' +
+                          '文本模型：' +
+                          esc(State.textModelName ||
+                              String(State.textModel || '').split('::').pop() ||
+                              '默认') +
+                        '</span>' +
+                        '<button class="bc-btn bc-btn--primary bc-skill-generate" ' +
+                          'id="bcSkillGenerate"' +
+                          (!State.skillBusy && String(State.skillInput || '').trim()
+                            ? '' : ' disabled') +
+                          ' title="' +
+                          (String(State.skillInput || '').trim()
+                            ? '发送并裂变成画布卡片'
+                            : '填写上方文字需求，或从「我的指令」挑一条再发送') + '">' +
+                          (State.skillBusy ? '生成中…'
+                            : (State.skillMessages.length ? '发送' : '生成并裂变')) +
+                        '</button>' +
+                      '</div>' +
+                    '</div>' +
+                  '</div>'
                 : '') +
               (isGlobal
                 ? '<div class="bc-var-row">' +
@@ -988,7 +1161,11 @@ window.MagpieBatchCanvasParts.push(
                       '+ 提示词库</button>' +
                   '</div>'
                 : '') +
-              '<div class="bc-prompt-panel-foot">' +
+              // 底栏只在全局 / 裂变页出现 —— 文本生成页的「生成并裂变」
+              // 就在自己的 Skill 控制栏里，不再和「立即同步」同屏。
+              (isSkill
+                ? ''
+                : '<div class="bc-prompt-panel-foot">' +
                 '<span class="bc-prompt-panel-note" id="bcPromptSyncNote">' +
                   (isGlobal
                     ? (auto
@@ -1063,7 +1240,7 @@ window.MagpieBatchCanvasParts.push(
                         '<span class="bc-fission-count__label">张</span>' +
                       '</label>') +
                 '</span>' +
-              '</div>' +
+              '</div>') +
               (isGlobal && detachedCount
                 // 有卡片被单独改过 —— 得说清楚「它们为什么没跟上」。
                 ? '<div class="bc-prompt-panel-note bc-prompt-panel-note--warn">' +
@@ -1075,9 +1252,10 @@ window.MagpieBatchCanvasParts.push(
             '</div>');
     }
 
-    /** 当前是哪种模式 —— ``"global"`` 还是 ``"fission"``。 */
+    /** 当前是哪种模式 —— ``"global"`` / ``"fission"`` / ``"skill"``。 */
     function promptMode() {
-        return State.promptMode === 'fission' ? 'fission' : 'global';
+        return State.promptMode === 'fission' || State.promptMode === 'skill'
+            ? State.promptMode : 'global';
     }
 
     /** 全局提示词改了、但还没套用到卡片上吗。 */
@@ -1225,7 +1403,6 @@ window.MagpieBatchCanvasParts.push(
     }
 
     function renderToolbar() {
-        const generate = generateButtonState();
         return (
             '<div class="bc-toolbar" data-bc-region="toolbar">' +
               '<div class="bc-toolbar-left">' +
@@ -1262,7 +1439,26 @@ window.MagpieBatchCanvasParts.push(
                     '" data-grid-cols="3" title="每行 3 张">3 列</button>' +
                 '</span>' +
               '</div>' +
-              '<div class="bc-toolbar-right">' +
+            '</div>');
+    }
+
+    /**
+     * 生成栏 —— 参考图池正下方、卡片区正上方的一行。
+     *
+     * 默认参数（模型 / 比例 / 数量）、「+ 新增卡片」和
+     * 「生成未完成 / 重新生成全部」同属这一栏：参数决定「怎么生成」，
+     * 生成按钮是「按这些参数出图」，新增卡片是「先有卡才能生成」——
+     * 三者是一组连贯动作，拆到顶栏（生成按钮）和全局提示词面板
+     * （参数）两处，用户改完参数还要滚上去找按钮。
+     */
+    function renderGenBar() {
+        const generate = generateButtonState();
+        return (
+            '<div class="bc-genbar" data-bc-region="genbar">' +
+              '<div class="bc-genbar-params" id="bcParamsPanel">' +
+                paramsPanelInner(true) +
+              '</div>' +
+              '<div class="bc-genbar-actions">' +
                 '<button class="bc-btn bc-btn--ghost" id="bcAddCard">+ 新增卡片</button>' +
                 '<button class="bc-btn bc-btn--primary" id="bcGenerateAll"' +
                     (generate.disabled ? ' disabled' : '') +

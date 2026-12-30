@@ -199,9 +199,10 @@ window.MagpieBatchCanvasParts.push(
     /**
      * 把提示词面板接到事件上。
      *
-     * **一个输入框，两种模式** —— 靠 ``State.promptMode`` 区分。
-     * 两种模式的草稿各存一份（``globalPrompt`` / ``fissionDraft``），
-     * 切走了再切回来，刚写的东西还在。
+     * **三页签各管一份草稿** —— 靠 ``State.promptMode`` 区分：
+     * global → ``globalPrompt``、fission → ``fissionDraft``、
+     * skill → ``skillInput``（后者由 ``skill-runner.js`` 的
+     * ``bindSkillBar`` 实时保存）。切走了再切回来，刚写的东西还在。
      *
      * **打字的时候不整块重画** —— 用户正在 textarea 里打字的时候
      * 重画，光标就没了。所以「还没套用」的标记和按钮的可用状态
@@ -262,7 +263,7 @@ window.MagpieBatchCanvasParts.push(
                         applyBtn.disabled = !State.globalPrompt.trim();
                     }
                     saveGlobalPrompt();
-                } else {
+                } else if (promptMode() === 'fission') {
                     State.fissionDraft = area.value;
                     if (fissionBtn) {
                         fissionBtn.disabled = !State.fissionDraft.trim();
@@ -273,17 +274,29 @@ window.MagpieBatchCanvasParts.push(
 
         // 提示词库 ────────────────────────────────
         //
-        // 「+ 提示词库」按钮 —— 打开一个**下拉面板**，长相跟图库输入栏
-        // 里的「我的提示词」弹层一样（历史/收藏切换 + 搜索 + 词条）。
-        // 只列图片类提示词。
+        // 「+ 提示词库」/「我的指令」按钮 —— 打开一个**下拉面板**，
+        // 长相跟图库输入栏里的「我的提示词」弹层一样
+        // （历史/收藏切换 + 搜索 + 词条）。
+        // 全局页只列图片类提示词，文本生成页只列 instruction 类指令。
         //
         // 选中一条之后**插到光标处**，面板不关 —— 用户往往要连着
-        // 插几条。不是整段替换：用户已经写好的全局提示词不能被抹掉。
+        // 插几条。不是整段替换：用户已经写好的内容不能被抹掉。
+        host.querySelectorAll('[data-open-instruction-library]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const target = host.querySelector('#bcSkillInput');
+                openPromptLibrary(btn, (content) => {
+                    if (!target || !content) return;
+                    insertAtCaret(target, content);
+                }, { category: 'instruction', title: '指令库' });
+            });
+        });
         host.querySelectorAll('[data-open-prompt-library]').forEach((btn) => {
             btn.addEventListener('click', () => {
+                const target = promptMode() === 'skill'
+                    ? host.querySelector('#bcSkillInput') : area;
                 openPromptLibrary(btn, (content) => {
-                    if (!area || !content) return;
-                    insertAtCaret(area, content);
+                    if (!target || !content) return;
+                    insertAtCaret(target, content);
                 });
             });
         });
@@ -737,6 +750,7 @@ window.MagpieBatchCanvasParts.push(
         bindToolbar(host);
         bindPromptRegion(host);
         bindRefPool(host);
+        bindGenBar(host);
         bindCardsRegion(host);
         bindUndoRegion(host);
     }
@@ -774,13 +788,23 @@ window.MagpieBatchCanvasParts.push(
             });
     }
 
-    /** 工具栏区域 —— 新建画布 / 历史 / 抓取设置 / 生成全部。 */
-    function bindToolbar(host) {
+    /** 生成栏区域 —— 默认参数 + 新增卡片 + 生成未完成（参考图池下方同一行）。 */
+    function bindGenBar(host) {
+        bindParams(host);
         const addCardBtn = host.querySelector('#bcAddCard');
-        if (addCardBtn) {
+        if (addCardBtn && !addCardBtn._bcBound) {
+            addCardBtn._bcBound = true;
             addCardBtn.addEventListener('click', addBlankCard);
         }
+        const generateBtn = host.querySelector('#bcGenerateAll');
+        if (generateBtn && !generateBtn._bcBound) {
+            generateBtn._bcBound = true;
+            generateBtn.addEventListener('click', generateAll);
+        }
+    }
 
+    /** 工具栏区域 —— 新建画布 / 历史 / 抓取设置 / 列数。 */
+    function bindToolbar(host) {
         const newCanvasBtn = host.querySelector('#bcNewCanvas');
         if (newCanvasBtn) {
             newCanvasBtn.addEventListener('click', () => {
@@ -846,28 +870,10 @@ window.MagpieBatchCanvasParts.push(
                 renderCardsOnly();
             });
         });
-
-        const generateBtn = host.querySelector('#bcGenerateAll');
-        if (generateBtn) {
-            generateBtn.addEventListener('click', generateAll);
-        }
     }
 
-    /**
-     * 提示词面板区域 —— 参数条 + 提示词面板。
-     *
-     * 参数条和提示词面板**共用**一块区域：它们在界面上是连着的
-     * （参数条内联在面板头部那一行），拆成两个区域反而会出现
-     * 「参数条跑到面板外面去」这种布局漂移。
-     */
+    /** 提示词面板区域 —— 只管提示词面板本身（默认参数已迁到生成栏）。 */
     function bindPromptRegion(host) {
-        // 全局生成参数。
-        //
-        // 触发器接的是**共享选择器**（``generation-picker.js``）——
-        // 和输入栏底下那排按钮是同一套代码、同一套样式、同样的判断。
-        // 改动**立刻落库** —— 画布级的参数是持久化的，刷新页面还在。
-        bindParams(host);
-
         bindPromptPanels(host);
         if (typeof bindSkillBar === 'function') bindSkillBar(host);
     }

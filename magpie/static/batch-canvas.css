@@ -40,7 +40,17 @@
     background: linear-gradient(90deg, #6d28d9, #4f46e5);
     border-color: transparent; color: #fff; font-weight: 700;
 }
+/* 主按钮 hover —— 必须压过通用 .bc-btn:hover 的浅色底：
+   通用规则特异性(0,2,0)高于 .bc-btn--primary(0,1,0)，不压的话
+   悬浮时背景变近白、文字还是白色 → 按钮看起来一片空白。 */
+.bc-btn--primary:hover {
+    background: linear-gradient(90deg, #5b21b6, #4338ca);
+    border-color: transparent; color: #fff;
+}
 .bc-btn--primary:disabled { opacity: .55; cursor: not-allowed; }
+.bc-btn--primary:disabled:hover {
+    background: linear-gradient(90deg, #6d28d9, #4f46e5); color: #fff;
+}
 .bc-btn--ghost { border-style: dashed; color: #64748b; }
 /* 破坏性动作 —— 「清空参考图」那类。
  * 平时是低调的灰；**待确认**时（点了第一下）才变红 ——
@@ -213,12 +223,26 @@
     font-size: 12px; color: #64748b; flex: 1;
 }
 
-/* 全局生成参数区。
-   画布上不再有「生图需求」—— 提示词从图库助手来，这儿只管参数。
+/* 生成栏 —— 参考图池下方、卡片区上方。
+   默认参数 +「+ 新增卡片」+「生成未完成」同一行：参数决定「怎么生成」，
+   按钮就贴着参数，不再挂在全局提示词面板上让用户来回扫。 */
+.bc-genbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
+    border: 1px solid #e2e8f0; border-radius: 14px; background: #fff;
+    padding: 8px 12px; margin-bottom: 10px;
+}
+.bc-genbar-params {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    min-width: 0;
+}
+.bc-genbar-params .bc-params-panel-body { gap: 8px; }
+.bc-genbar-actions {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-left: auto; flex-shrink: 0;
+}
 
-   现在它**内联**在提示词面板那一行里（``#bcParamsPanel``）——
-   参数决定「怎么生成」，提示词决定「生成什么」，用户是一起定的，
-   分成两块只让人来回扫。这儿只管排版，边框由提示词面板统一给。 */
+/* 全局生成参数区（独立成块时的旧形态，保留类名兜底）。 */
 .bc-params-panel {
     border: 1px solid #e2e8f0; border-radius: 14px; background: #fff;
     padding: 12px; margin-bottom: 10px;
@@ -245,24 +269,16 @@
     font-size: 12px;
 }
 
-/* 内联形态 —— 挂在提示词面板那一行的右边。
+/* 内联形态 —— 住在生成栏里。
    「默认参数：」这个小前缀告诉用户：这里改的是**默认值**，
    每张卡片还能单独改。 */
-.bc-prompt-panel-params {
-    display: flex; align-items: center; gap: 8px;
-    margin-left: auto; flex-wrap: wrap;
-}
-.bc-prompt-panel-params .bc-params-panel-body { gap: 8px; }
 .bc-params-inline-label {
     font-size: 11px; color: #94a3b8; white-space: nowrap;
 }
 
-/* ── 提示词面板（全局提示词 + 默认参数）────────────────────────
-   一个输入框 + 一个切换按钮 + 一行默认参数 —— 全在一块。
-
-   参数和提示词**合成一块**是刻意的：它们本来就是一起定的
-   （改比例的同时往往也在改措辞）。分成两块的话，用户改个参数
-   就可能把写好的提示词弄丢，还白占半屏。 */
+/* ── 提示词面板（全局提示词）────────────────────────
+   默认参数已拆到参考图池下方的生成栏，和「新增卡片 / 生成未完成」同行；
+   这一块只管提示词本身（全局 / 裂变 / 文本生成三页签）。 */
 .bc-prompt-panel {
     border: 1px solid #e2e8f0; border-radius: 14px; background: #fff;
     padding: 12px; margin-bottom: 10px;
@@ -276,7 +292,7 @@
 
 /* 模式切换 —— 两个用途，一个位置。 */
 .bc-prompt-modes {
-    display: inline-flex; gap: 2px; padding: 2px;
+    display: inline-flex; gap: 2px; padding: 2px; flex-wrap: wrap;
     background: #f1f5f9; border-radius: 8px;
 }
 .bc-prompt-mode {
@@ -451,72 +467,41 @@
     to { opacity: 1; transform: translateY(0); }
 }
 
-/* 画布内 Skill 直通车 —— 与图库助手共用 Skill 库和文本模型 */
-.bc-skill-bar {
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    margin: 0 0 8px; padding: 7px 9px;
-    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px;
+/* 「我的指令」—— 输入栏脚注里的次级入口，与右侧主按钮同一行、同一高度。
+   不再借用图库助手的 chat-skill-btn：那套边框/底色和画布面板不是一个
+   体系，正是割裂感的来源。 */
+.bc-chat-cmd-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 28px; padding: 0 10px; flex: 0 0 auto;
+    border: 1px solid var(--border, #e2e8f0); border-radius: 8px;
+    background: var(--surface, #fff); color: var(--ink, #111113);
+    font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
 }
-/* 触发按钮沿用图库助手输入栏的 chat-skill-btn，右边多一个当前技能名。 */
-.bc-skill-btn.chat-skill-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    width: auto;
-    height: 28px;
-    padding: 0 9px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface);
-    color: var(--ink);
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: 600;
-}
-.bc-skill-btn.chat-skill-btn:hover {
-    background: var(--surface-pill);
-    border-color: var(--subtle);
-}
-.bc-skill-btn.chat-skill-btn.is-active {
-    background: var(--surface-pill);
-    border-color: var(--border);
-}
-.bc-skill-btn.chat-skill-btn:disabled { opacity: .6; cursor: default; }
-.bc-skill-btn__name {
-    max-width: 154px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.bc-skill-btn__caret { font-size: 9px; color: var(--subtle); }
-.bc-skill-btn .chat-skill-btn__badge {
-    position: static;
-    box-shadow: none;
-    flex: 0 0 auto;
-}
-.bc-skill-bar__model {
-    font-size: 11px; color: #64748b; margin-right: auto;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    max-width: 240px;
+.bc-chat-cmd-btn:hover { border-color: #a78bfa; color: #6d28d9; }
+.bc-chat-cmd-btn:disabled { opacity: .55; cursor: default; }
+.bc-chat-cmd-btn:disabled:hover {
+    border-color: var(--border, #e2e8f0); color: var(--ink, #111113);
 }
 .bc-skill-stop { font-size: 11px; padding: 3px 10px; }
 /* Skill 专用的对话式补充要求输入栏 —— 与全局提示词分开存 */
-/* Skill 输入栏上方的「将随消息发给 AI 的图片」条 —— 与 skillGenerate 同源 */
+/* 图池条 —— 输入框卡片内部顶部的附件行：只用一条底分隔线和输入区
+   分开，不再用虚线紫框四面包围（那让它看起来像和输入框无关的模块）。 */
 .bc-skill-refs {
-    margin: 0 0 8px; padding: 7px 8px;
-    border: 1px dashed #c4b5fd; border-radius: 8px;
-    background: var(--surface-soft, #faf5ff);
+    margin: 0 0 6px; padding: 0 2px 6px;
+    border-bottom: 1px solid #eef2f7;
 }
 .bc-skill-refs__head {
-    display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
+    display: flex; align-items: center; gap: 6px; margin-bottom: 5px;
 }
 .bc-skill-refs__label {
-    font-size: 10.5px; font-weight: 600; color: #6d28d9;
+    font-size: 10.5px; font-weight: 600; color: var(--muted, #64748b);
 }
 .bc-skill-refs__count {
-    font-size: 10px; color: #7c3aed;
-    background: #ede9fe; border-radius: 999px; padding: 1px 7px;
+    font-size: 10px; color: #64748b;
+    background: #f1f5f9; border-radius: 999px; padding: 1px 7px;
 }
 .bc-skill-refs__empty {
-    display: block; margin-top: 3px;
+    display: block; margin-top: 2px;
     font-size: 10.5px; color: var(--muted, #64748b);
 }
 .bc-skill-refs__list {
@@ -547,33 +532,33 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .bc-skill-composer {
-    margin: 0 0 8px; padding: 8px 9px;
-    border: 1px solid var(--border, #e2e8f0); border-radius: 9px;
+    margin: 0; padding: 8px 9px;
+    border: 1px solid var(--border, #e2e8f0); border-radius: 12px;
     background: var(--surface, #fff);
+}
+.bc-skill-composer:focus-within {
+    border-color: #a78bfa;
+    box-shadow: 0 0 0 3px rgba(167, 139, 250, .14);
 }
 .bc-skill-composer__input {
     width: 100%; box-sizing: border-box; display: block;
-    min-height: 46px; resize: vertical;
-    border: 1px solid var(--border, #e2e8f0); border-radius: 8px;
-    padding: 7px 9px; font-family: inherit; font-size: 11.5px;
+    min-height: 44px; resize: vertical;
+    border: none; outline: none; background: transparent;
+    padding: 2px 2px 0; font-family: inherit; font-size: 11.5px;
     line-height: 1.55; color: var(--ink, #111113);
-    background: var(--surface-soft, #f8fafc);
-}
-.bc-skill-composer__input:focus {
-    outline: none; background: var(--surface, #fff);
-    border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167, 139, 250, .14);
 }
 .bc-skill-composer__input::placeholder { color: var(--subtle, #a1a1aa); }
 .bc-skill-composer__input:disabled { opacity: .6; }
 .bc-skill-composer__foot {
-    display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-    margin-top: 6px;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-top: 6px; padding-top: 8px; border-top: 1px solid #f1f5f9;
 }
 .bc-skill-composer__hint {
-    margin-right: auto; font-size: 10.5px; color: var(--muted, #64748b);
+    font-size: 10.5px; color: var(--muted, #64748b);
 }
+.bc-skill-composer__spacer { flex: 1 1 auto; }
 .bc-skill-stream {
-    margin: 0 0 8px; border: 1px solid #dbeafe; background: #f8fbff;
+    margin: 8px 0 0; border: 1px solid #dbeafe; background: #f8fbff;
     border-radius: 9px; overflow: hidden;
 }
 .bc-skill-stream__head {
@@ -615,7 +600,7 @@
 }
 .bc-skill-stream__arrow { font-size: 10px; color: #64748b; }
 .bc-skill-stream__body {
-    max-height: 170px; overflow: auto; padding: 0 9px 8px;
+    max-height: 140px; overflow: auto; padding: 0 9px 8px;
     font-size: 11px; line-height: 1.55; color: #334155;
     white-space: pre-wrap; word-break: break-word;
 }
@@ -624,6 +609,89 @@
     margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cbd5e1;
 }
 .bc-skill-stream__preview:empty { display: none; }
+
+/* 画布文本生成 · 对话流（会话操作已在面板头，与页签同一行） */
+.bc-skill-chat { margin: 0; }
+/* 面板头右侧操作组：追加开关（与全局页「实时同步」同款 .bc-switch）
+   + 新建/历史图标按钮。靠 margin-left:auto 推到行尾，和页签同行。 */
+.bc-prompt-head-actions {
+    display: inline-flex; align-items: center; gap: 8px;
+    margin-left: auto; flex-wrap: wrap;
+}
+.bc-prompt-head-actions .chat-icon-btn:disabled {
+    opacity: .45; cursor: default;
+}
+/* 文本模型名 —— 贴在脚注「生成并裂变/发送」按钮前面，灰色小字一串。 */
+.bc-skill-model {
+    font-size: 10.5px; color: #94a3b8; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; max-width: 220px;
+}
+.bc-chat-thread {
+    /* 固定高度而非 max-height：高度按内容撑高的话，新建对话清空
+       消息后区块会从约 200px 塌到一行字的高度，整个面板跟着
+       往里缩、下面的卡片区跳一格。固定 200px 后空/满一个样。
+       scrollbar-gutter 让滚动条常驻占位，内容多少切换时
+       内容区宽度也不跳。 */
+    height: 200px; overflow: auto;
+    scrollbar-gutter: stable;
+    box-sizing: border-box;
+    display: flex; flex-direction: column; gap: 8px;
+    margin-bottom: 8px; padding: 9px;
+    border: 1px solid var(--border, #e2e8f0); border-radius: 9px;
+    background: var(--surface-soft, #f8fafc);
+}
+.bc-chat-thread.is-empty {
+    /* 高度与有消息时一致（200px），只换虚线边框 + 透明底；
+       空状态文字在固定高度里垂直居中，不再顶着上面留一大片空白。 */
+    border-style: dashed; background: transparent;
+    justify-content: center; align-items: center;
+}
+.bc-chat-thread.is-empty .bc-chat-thread__empty { text-align: center; }
+.bc-chat-thread__empty {
+    font-size: 11px; color: var(--muted, #64748b); line-height: 1.55;
+}
+.bc-chat-bubble {
+    max-width: 92%; padding: 7px 10px; border-radius: 9px;
+    font-size: 11px; line-height: 1.55;
+    white-space: pre-wrap; word-break: break-word;
+}
+.bc-chat-bubble--user {
+    align-self: flex-end; background: #ede9fe; color: #312e81;
+}
+.bc-chat-bubble--assistant {
+    align-self: flex-start; background: var(--surface, #fff);
+    border: 1px solid var(--border, #e2e8f0); color: var(--ink, #111113);
+}
+.bc-chat-bubble--assistant.is-error { border-color: #fca5a5; background: #fef2f2; }
+.bc-chat-bubble--system {
+    align-self: center; font-size: 10.5px; color: var(--muted, #64748b);
+    background: #f1f5f9; border-radius: 999px; padding: 3px 10px;
+}
+.bc-chat-bubble__role {
+    font-size: 10px; font-weight: 700; color: var(--muted, #64748b);
+    margin-bottom: 3px;
+}
+.bc-chat-bubble__thinking {
+    margin-bottom: 5px; font-size: 10.5px; color: #64748b;
+}
+.bc-chat-bubble__thinking summary { cursor: pointer; }
+.bc-chat-bubble__thinking > div {
+    margin-top: 4px; white-space: pre-wrap;
+    max-height: 110px; overflow: auto;
+}
+.bc-chat-bubble__error { color: #b91c1c; }
+.bc-chat-bubble.is-live .bc-chat-bubble__text { opacity: .85; }
+
+/* 历史对话 —— 图库助手同款下拉菜单（.chat-history-* 在 gallery.css /
+   chat-components.css 里），这里只补画布内的适配：菜单宽度和
+   生成中禁用态。展开/收起、点外面关、Esc 关都在 JS 里。 */
+.bc-skill-history-menu {
+    width: min(280px, calc(100vw - 32px));
+    z-index: 960;
+}
+.bc-skill-history__hint {
+    font-size: 10px; font-weight: 400; color: #94a3b8;
+}
 
 /* 隐藏的锚点 —— 「从图库选主图」这类入口从界面里搬走了，
    但 id 还得留着（助手那边跳回来时要用）。 */

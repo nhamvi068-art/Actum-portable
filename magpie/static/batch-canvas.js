@@ -117,9 +117,10 @@
             State.promptMode = 'fission';
             fissionCards();
         },
-        // 切换提示词面板的模式 —— ``"global"`` 或 ``"fission"``。
+        // 切换提示词面板的模式 —— ``"global"``、``"fission"`` 或 ``"skill"``。
         setPromptMode: function (mode) {
-            State.promptMode = mode === 'fission' ? 'fission' : 'global';
+            State.promptMode = (mode === 'fission' || mode === 'skill')
+                ? mode : 'global';
             render();
         },
         // 整池落库 —— 助手侧改动引用后走这一条。

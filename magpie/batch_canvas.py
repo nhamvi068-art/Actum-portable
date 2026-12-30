@@ -64,6 +64,103 @@ def assign_ref_image_ids(ref_ids, count):
     return [ids[index % len(ids)] for index in range(total)]
 
 
+# 卖点图是池子里唯一的「一卡一张」槽位：其余槽位（四视图/人物/调性/旧
+# 参考图）是每张卡都要看的版式/人物/氛围依据，裂变时整池跟着卡走；卖点
+# 图却是**这张卡要复刻的那一张**，全部塞进每张卡的参考图只会让模型把
+# 卖点认混。所以分区挂载：common 整池挂，selling 按卡轮询挂一张。
+_SELLING_SLOT_TYPE = "sellingPoint"
+_SELLING_CATEGORIES = {"卖点图", "卖点"}
+
+
+def is_selling_point_ref(ref):
+    """这条池子记录是不是卖点图（slotType 与 category 双路兜底）。"""
+    if not isinstance(ref, dict):
+        return False
+    slot_type = str(ref.get("slotType") or ref.get("slot_type") or "")
+    if slot_type == _SELLING_SLOT_TYPE:
+        return True
+    return str(ref.get("category") or "") in _SELLING_CATEGORIES
+
+
+def _ref_entry_id(ref):
+    """池子条目（dict 或裸 id）→ 图库 id，取不到返回 None。"""
+    raw = ref.get("id") if isinstance(ref, dict) else ref
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return raw
+
+
+def split_pool_refs(refs, main_image_id=None):
+    """把图池分区为 ``(common_ids, selling_ids)``。
+
+    - 卖点图（slotType/category 任一命中）进 ``selling_ids``，其余进
+      ``common_ids``；
+    - 等于主图的条目剔除（主图由卡片单独挂，避免挂两次）；
+    - 保序、按 id 去重。
+
+    裂变建卡的四个入口（本地裂变 / AI 裂变 / 技能生成 / 助手分发）
+    共用这份分区规则，改规则只改这一处。
+    """
+    main_id = _ref_entry_id(main_image_id) if main_image_id is not None else None
+    common_ids = []
+    selling_ids = []
+    seen = set()
+    for ref in refs or []:
+        entry_id = _ref_entry_id(ref)
+        if entry_id is None:
+            continue
+        key = str(entry_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        if main_id is not None and str(entry_id) == str(main_id):
+            continue
+        if is_selling_point_ref(ref):
+            selling_ids.append(entry_id)
+        else:
+            common_ids.append(entry_id)
+    return common_ids, selling_ids
+
+
+def card_refs(main_image_id, common_ids, selling_ids, index):
+    """第 ``index`` 张裂变卡要挂的参考图列表（``params.refs`` 形态）。
+
+    = 主图（如有） + 全部 common 图 + 本卡轮到的那 1 张卖点图
+    （``selling_ids[index % len]``，卡比卖点图多时循环复用）；没有卖点
+    图时只有前两段。主图重复出现时只挂一次。
+
+    注意语义变化：提示词里的 ``[图N]`` 按这张卡自己的 refs 顺序编号，
+    没挂到本卡的图N 标记在生成时会被丢弃 —— 这正是「每卡一张卖点图」
+    想要的效果，不做标记重编号。
+    """
+    refs = []
+    seen = set()
+
+    def _append(image_id):
+        if image_id is None or image_id == "":
+            return
+        key = str(image_id)
+        if key in seen:
+            return
+        seen.add(key)
+        refs.append({"kind": "id", "value": str(image_id)})
+
+    _append(main_image_id)
+    for image_id in common_ids or []:
+        _append(image_id)
+    selling_ids = list(selling_ids or [])
+    if selling_ids:
+        try:
+            position = int(index or 0)
+        except (TypeError, ValueError):
+            position = 0
+        _append(selling_ids[position % len(selling_ids)])
+    return refs
+
+
 def merge_card_params(canvas_params, card_overrides, card_params=None):
     """画布默认值 + 卡片 overrides → 这张卡真正拿去生成的参数。
 
@@ -288,7 +385,7 @@ def set_canvas_folder(db, canvas_id, folder_id):
 def get_canvas(db, canvas_id):
     row = db.conn.execute(
         "SELECT id, name, folder_id, params_json, created_at, updated_at,"
-        "       main_image_id, global_prompt, global_prompt_applied "
+        "       main_image_id, global_prompt, global_prompt_applied, chat_session_id "
         "FROM batch_canvases WHERE id=?", (canvas_id,)).fetchone()
     if not row:
         return None
@@ -300,7 +397,151 @@ def get_canvas(db, canvas_id):
             # 已经套用到卡片上的那一份 —— 跟 ``globalPrompt`` 比一下
             # 就知道「改了但还没套用」。
             "globalPromptApplied": row[8] or "",
+            "chatSessionId": row[9] or "",
             "cards": list_cards(db, canvas_id)}
+
+
+def get_canvas_by_session(db, session_id):
+    """按绑定的 chat 会话反查画布（回合结束落卡挂钩用）。"""
+    if not session_id:
+        return None
+    row = db.conn.execute(
+        "SELECT id FROM batch_canvases WHERE chat_session_id=?",
+        (session_id,)).fetchone()
+    return get_canvas(db, row[0]) if row else None
+
+
+def set_canvas_chat_session(db, canvas_id, session_id):
+    """把画布绑定到一条 chat 会话（或解绑 / 换成新会话）。"""
+    row = db.conn.execute(
+        "SELECT id FROM batch_canvases WHERE id=?", (canvas_id,)).fetchone()
+    if not row:
+        return None
+    db.conn.execute(
+        "UPDATE batch_canvases SET chat_session_id=? WHERE id=?",
+        (session_id or "", canvas_id))
+    db.conn.commit()
+    return get_canvas(db, canvas_id)
+
+
+def ensure_text_session(db, canvas):
+    """确保画布有一条绑定的文本对话会话，返回 ``session_id``。
+
+    会话用 ``batch-canvas`` Agent 建在 ``chat_sessions`` 里 —— 与图库
+    助手共用同一套会话、消息、事件流和停止机制，所以刷新页面 / 切走
+    再回来都能接着聊。
+    """
+    from magpie.chat import store as chat_store
+
+    existing = (canvas or {}).get("chatSessionId") or ""
+    if existing and chat_store.get_session(db, existing):
+        return existing
+    canvas_id = (canvas or {}).get("id") or ""
+    name = (canvas or {}).get("name") or "未命名批量画布"
+    session = chat_store.create_session(
+        db, title="画布 · " + name, agent_name="batch-canvas",
+        canvas_id=canvas_id)
+    set_canvas_chat_session(db, canvas_id, session["id"])
+    return session["id"]
+
+
+def _canvas_session_title(canvas):
+    return "画布 · " + ((canvas or {}).get("name") or "未命名批量画布")
+
+
+def _backfill_legacy_canvas_sessions(db, canvas):
+    """把本功能上线前建的画布会话补上 canvas_id。
+
+    老会话只有标题「画布 · <画布名>」和当时的绑定能认出来。认定的
+    条件收紧为：还没被任何画布绑定（``chat_session_id`` 不指向它）、
+    canvas_id 为空、标题与本画布名完全一致 —— 补完之后它就只属于
+    这张画布了，不会再被另一张同名画布捞走。
+    """
+    canvas_id = (canvas or {}).get("id") or ""
+    if not canvas_id:
+        return
+    db.conn.execute(
+        "UPDATE chat_sessions SET canvas_id=? "
+        "WHERE agent_name='batch-canvas' AND COALESCE(canvas_id,'')='' "
+        "AND title=? AND id NOT IN "
+        "(SELECT chat_session_id FROM batch_canvases "
+        " WHERE COALESCE(chat_session_id,'')<>'')",
+        (canvas_id, _canvas_session_title(canvas)),
+    )
+    db.conn.commit()
+
+
+def session_belongs_to_canvas(db, canvas, session):
+    """这条会话是不是这张画布的文本生成历史之一。"""
+    if not canvas or not session:
+        return False
+    if (session.get("agentName") or "") != "batch-canvas":
+        return False
+    canvas_id = canvas.get("id") or ""
+    if (session.get("canvasId") or "") == canvas_id:
+        return True
+    if (canvas.get("chatSessionId") or "") == session.get("id"):
+        return True
+    # 老会话兜底：标题对得上、且没被别的画布绑走。
+    if (session.get("title") or "") != _canvas_session_title(canvas):
+        return False
+    bound = db.conn.execute(
+        "SELECT id FROM batch_canvases WHERE chat_session_id=? AND id<>?",
+        (session.get("id"), canvas_id),
+    ).fetchone()
+    return bound is None
+
+
+def bind_text_session(db, canvas, session_id):
+    """把画布当前会话切换到历史里的一条。返回会话 dict，校验不过返回 None。"""
+    from magpie.chat import store as chat_store
+
+    session = chat_store.get_session(db, session_id)
+    if not session_belongs_to_canvas(db, canvas, session):
+        return None
+    if not (session.get("canvasId") or ""):
+        db.conn.execute(
+            "UPDATE chat_sessions SET canvas_id=? WHERE id=?",
+            (canvas.get("id") or "", session_id),
+        )
+        db.conn.commit()
+        session = chat_store.get_session(db, session_id)
+    set_canvas_chat_session(db, canvas.get("id") or "", session_id)
+    return session
+
+
+def list_canvas_sessions(db, canvas, limit=50):
+    """这张画布的全部文本生成会话，按最近更新排序（历史列表用）。"""
+    canvas_id = (canvas or {}).get("id") or ""
+    current_id = (canvas or {}).get("chatSessionId") or ""
+    _backfill_legacy_canvas_sessions(db, canvas)
+    rows = db.conn.execute(
+        "SELECT s.id, s.title, s.agent_name, s.model, s.created_at, "
+        "       s.updated_at, s.canvas_id, "
+        "       (SELECT COUNT(*) FROM chat_messages m "
+        "         WHERE m.session_id=s.id "
+        "           AND m.role IN ('user','assistant')) "
+        "FROM chat_sessions s "
+        "LEFT JOIN batch_canvases bc ON bc.chat_session_id=s.id "
+        "WHERE s.agent_name='batch-canvas' "
+        "AND (s.canvas_id=? OR bc.id=? OR s.id=?) "
+        "ORDER BY s.updated_at DESC LIMIT ?",
+        (canvas_id, canvas_id, current_id, int(limit or 50)),
+    ).fetchall()
+    result = []
+    for row in rows:
+        result.append({
+            "id": row[0],
+            "title": row[1] or "",
+            "agentName": row[2] or "batch-canvas",
+            "model": row[3] or "",
+            "createdAt": row[4] or "",
+            "updatedAt": row[5] or "",
+            "canvasId": row[6] or "",
+            "messageCount": row[7] or 0,
+            "current": row[0] == current_id,
+        })
+    return result
 
 
 def update_canvas_params(db, canvas_id, params):

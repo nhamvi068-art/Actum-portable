@@ -109,6 +109,8 @@ window.MagpieBatchCanvasParts.push(
                     State.globalPromptApplied =
                         State.canvas.globalPromptApplied || '';
                 }
+                // 加载这张画布绑定的文本对话会话 —— 刷新 / 切回来对话都在。
+                bindSkillSession(State.canvas);
                 // 参数是**型号专属**的 —— 存的型号换了，参数也要跟着
                 // 换成那个型号支持的那一套。画布自己存下来的值优先
                 // （那是用户在这块画布上定的默认值）。

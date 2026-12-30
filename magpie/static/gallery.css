@@ -768,6 +768,41 @@ button, input, select, textarea { font: inherit; color: inherit; }
     color: var(--subtle);
 }
 
+/* ── Level 3 · the 「提示词 / 指令」 library switcher ───────────
+   Two quiet segments above the group header: the two libraries share
+   the same store and differ only by category, so the switch reads as
+   a scope change rather than as a second feature. */
+.ws-pt-library {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    align-self: flex-start;
+    margin-top: 10px;
+    padding: 2px;
+    background: var(--seg-track);
+    border-radius: var(--radius-pill);
+}
+.ws-pt-library__btn {
+    padding: 3px 12px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+}
+.ws-pt-library__btn:hover { color: var(--ink); }
+.ws-pt-library__btn.active {
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: var(--shadow-pill);
+}
+
 /* The capsule — two halves, one plate. The half in force is white. */
 .ws-pt-segment {
     display: inline-flex;
@@ -3290,6 +3325,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
     transition: opacity .15s;
 }
 .card:hover .card-asset-id { opacity: 1; }
+/* 「置顶」常驻徽标 —— 已置顶的图片不悬停也能认出来。 */
+.card-pin-badge {
+    position: absolute; top: 8px; z-index: 2;
+    padding: 3px 7px; border-radius: 9999px;
+    background: rgba(245, 158, 11, .92); color: #1f2937;
+    font-size: 10px; font-weight: 700; line-height: 1;
+    backdrop-filter: blur(8px);
+    pointer-events: none;
+    opacity: .95;
+    transition: opacity .15s;
+}
+.card:hover .card-pin-badge { opacity: 1; }
 /* The "AI" pill — it sits right next to the asset id pill and looks
    exactly like it (same shape, same background), so the two read as one
    row of chips in the top-left corner.
@@ -3586,6 +3633,27 @@ button.lb-rail-card__thumb {
     background: var(--danger);
     border-color: #ef4444;
     color: #fff;
+}
+/* 「置顶」—— 琥珀色点亮已置顶状态，和普通动作区分开。 */
+.card-actions .card-action-btn.is-pin {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+    font-weight: 600;
+}
+.card-actions .card-action-btn.is-pin:hover {
+    background: rgba(245, 158, 11, 0.95);
+    border-color: #f59e0b;
+    color: #1f2937;
+}
+.card-actions .card-action-btn.is-pin.is-on {
+    background: rgba(245, 158, 11, 0.92);
+    border-color: #f59e0b;
+    color: #1f2937;
+    font-weight: 700;
+}
+.card-actions .card-action-btn.is-pin.is-on:hover {
+    background: #fbbf24;
 }
 /* The second click of the in-place confirmation. */
 .card-actions .card-action-btn.is-confirming {

@@ -20,7 +20,7 @@
     const LEGACY_HISTORY_KEY = 'magpie.aib.history';
     const LEGACY_PINNED_KEY = 'magpie.aib.pinned';
 
-    const CATEGORIES = ['image', 'video', 'audio', 'text', 'agent'];
+    const CATEGORIES = ['image', 'video', 'audio', 'text', 'agent', 'instruction'];
 
     const CATEGORY_LABELS = {
         image: '图片',
@@ -28,6 +28,7 @@
         audio: '音频',
         text: '文本',
         agent: 'Agent',
+        instruction: '指令',
         'ppt-common': 'PPT公共',
         'ppt-slide': 'PPT页面',
     };

@@ -24,7 +24,7 @@ from datetime import datetime
 
 from . import events as _events
 
-CATEGORIES = ("image", "video", "audio", "text", "agent")
+CATEGORIES = ("image", "video", "audio", "text", "agent", "instruction")
 
 DEFAULT_CATEGORY = "image"
 

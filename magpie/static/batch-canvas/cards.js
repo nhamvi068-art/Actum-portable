@@ -1442,19 +1442,37 @@ window.MagpieBatchCanvasParts.push(
         const data = payload || {};
         const cards = data.cards || [];
         if (data.mainImageId) State.pool.mainImageId = data.mainImageId;
-        // 整池参考图都挂上 —— 助手给的提示词里同样可能有 [图3]。
-        // 主图不在池里（它占着图1），否则会被挂两次。
-        const attachRefs = [];
+        // 分区挂参考图（与后端 split_pool_refs 同规则）：主图 + 非卖点槽位
+        // 整池每卡都挂；卖点图每卡只挂轮到的那 1 张。主图不在池里
+        // 分区（它占着图1），否则会被挂两次。
+        normalizePoolSlotTypes();
         const mainId = mainImageId();
-        if (mainId) {
-            attachRefs.push({ kind: 'id', value: String(mainId) });
-        }
-        const poolRefIds = selectedRefs()
-            .filter((ref) => ref.id !== mainId)
-            .map((ref) => ref.id);
-        poolRefIds.forEach((id) => {
-            attachRefs.push({ kind: 'id', value: String(id) });
-        });
+        const poolSelection = selectedRefs()
+            .filter((ref) => ref.id !== mainId);
+        const isSelling = (ref) => ref.slotType === 'sellingPoint'
+            || ref.category === '卖点图' || ref.category === '卖点';
+        const commonRefIds = poolSelection
+            .filter((ref) => !isSelling(ref)).map((ref) => ref.id);
+        const sellingRefIds = poolSelection
+            .filter(isSelling).map((ref) => ref.id);
+        const poolRefIds = commonRefIds.concat(sellingRefIds);
+        const refsForCard = (index) => {
+            const refs = [];
+            const seen = new Set();
+            const push = (id) => {
+                if (id == null) return;
+                const key = String(id);
+                if (seen.has(key)) return;
+                seen.add(key);
+                refs.push({ kind: 'id', value: key });
+            };
+            push(mainId);
+            commonRefIds.forEach(push);
+            if (sellingRefIds.length) {
+                push(sellingRefIds[index % sellingRefIds.length]);
+            }
+            return refs;
+        };
         ensureCanvas().then(() => api(
             '/api/batch/canvases/' + encodeURIComponent(State.canvasId) +
                 '/cards/replace',
@@ -1475,14 +1493,16 @@ window.MagpieBatchCanvasParts.push(
                             prompt: card.prompt,
                             mainImageId: card.mainImageId || mainId,
                             // 助手给了就用它给的；没给就**按顺序轮着分**
-                            // 池子里的参考图 —— 池子里只有一张参考图却
-                            // 分发六张卡时，每张卡都得绑上它，
+                            // —— 优先绑本卡轮到的卖点图（与 refs 里挂的
+                            // 那张对得上）；没有卖点图才轮询其余参考图。
                             // 不能让后面几张的「图2」空着。
                             refImageId: card.refImageId != null
                                 ? card.refImageId
-                                : (poolRefIds.length
-                                    ? poolRefIds[index % poolRefIds.length]
-                                    : null),
+                                : (sellingRefIds.length
+                                    ? sellingRefIds[index % sellingRefIds.length]
+                                    : (commonRefIds.length
+                                        ? commonRefIds[index % commonRefIds.length]
+                                        : null)),
                             // 模型和参数**跟顶部走** —— 助手分发的卡片
                             // 不该偷偷用另一个型号。
                             //
@@ -1490,7 +1510,8 @@ window.MagpieBatchCanvasParts.push(
                             // 尺寸 / 分辨率）才记成这张卡的 overrides。
                             overrides: overrides,
                         };
-                        if (attachRefs.length) entry.refs = attachRefs;
+                        const perCardRefs = refsForCard(index);
+                        if (perCardRefs.length) entry.refs = perCardRefs;
                         return entry;
                     }),
                 }),

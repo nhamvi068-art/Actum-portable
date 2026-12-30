@@ -186,19 +186,16 @@ class BaseAgent:
         """
         return self.system_prompt
 
-    def build_messages(self, history, user_text, images, scope=None, skills=None):
-        """把「历史 + 本轮用户消息」拼成 OpenAI 形状的消息列表。
-
-        ``history`` 里的图片在恢复会话时已经转成 data URL 了，这里直接
-        沿用。
-        """
+    def build_messages(self, history, user_text, images, scope=None,
+                       skills=None, canvas_context=None):
         messages = [{"role": "system",
-                     "content": self._system_prompt(scope, skills, images)}]
+                     "content": self._system_prompt(
+                         scope, skills, images, canvas_context=canvas_context)}]
         messages.extend(history or [])
         messages.append(build_user_message(user_text, images))
         return messages
 
-    def _system_prompt(self, scope, skills, images):
+    def _system_prompt(self, scope, skills, images, canvas_context=None):
         """调 ``build_system_prompt``，兼容只接旧签名的子类覆写。
 
         ``build_system_prompt`` 后来加了 ``images`` 参数（为了告诉模型
@@ -230,6 +227,17 @@ class BaseAgent:
             if not accepts_images:
                 return self.build_system_prompt(scope, skills)
 
+        accepts_context = accepts_images and any(
+            param.kind in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD)
+            and param.name == "canvas_context"
+            for param in signature.parameters.values()
+        ) or any(
+            param.kind == param.VAR_KEYWORD
+            for param in signature.parameters.values()
+        )
+        if accepts_context:
+            return self.build_system_prompt(
+                scope, skills, images, canvas_context=canvas_context)
         return self.build_system_prompt(scope, skills, images)
 
     def run(self, db, history, user_text, images=None, model=None, scope=None,
@@ -368,14 +376,90 @@ class SkillCreatorAgent(BaseAgent):
 
     def run_streaming(self, db, bus, session_id, turn_id, message_id,
                       history, user_text, images=None, model=None,
-                      scope=None, should_stop=None, skills=None, lib_path=""):
+                      scope=None, should_stop=None, skills=None, lib_path="",
+                      canvas_context=None):
         """流式跑一轮引导问答。
 
         与 ``ChatAgent.run_streaming`` 完全同构 —— 差别只在 ``messages``
         和 ``self.tools``。
         """
-        messages = self.build_messages(history, user_text, images, scope=scope,
-                                       skills=skills)
+        messages = self.build_messages(
+            history, user_text, images, scope=scope, skills=skills,
+            canvas_context=canvas_context)
+        return runner.run_turn(
+            db, bus, session_id, turn_id, message_id, messages,
+            self.tools, model, scope=scope, should_stop=should_stop,
+            lib_path=lib_path or "", attached_images=images,
+        )
+
+
+# ── 批量画布「文本生成」Agent ─────────────────────────────────────────
+#
+# 和 chat / skill-creator 共用 chat_sessions、chat_messages、事件总线与
+# /messages + /stream + /stop 整套链路 —— 区别只在「系统提示 + 工具集」：
+#   - 不注入 DEFAULT_SYSTEM_PROMPT 的工具说明，避免和「只输出 JSON」的
+#     裂变契约打架；
+#   - 只开放技能读取工具，不放图库写工具 / 生图工具，落卡统一由回合
+#     结束挂钩解析 JSON 完成，避免双写。
+# 每轮系统提示尾部带上当前图池代号表（``canvas_context``），保证多轮
+# 追问时模型引用的 [图N] / REF_xx 永远对应最新图池。
+
+CANVAS_OUTPUT_CONTRACT = (
+    "【输出格式硬性要求 · 覆盖任何技能里的报告格式】"
+    "最终回答只能是 {\"cards\": [{\"title\": \"...\", \"prompt\": \"...\", "
+    "\"refCode\": \"REF_xx\"}]} 这一段 JSON，"
+    "不要 Markdown 标题、拆解表、企划表、解释、寒暄或代码块围栏。"
+    "cards 数组每一项 = 一张画布卡片，prompt 是该卡片唯一一条完整生图提示词。"
+    "这是持续对话：如果用户在追问里要求修改、删减或补充之前生成的卡片，"
+    "请输出修订后的**完整** cards 列表（同一组卡片按相同顺序，便于对照）。"
+)
+
+
+class BatchCanvasAgent(BaseAgent):
+    """批量画布文本生成的持续对话 Agent。"""
+
+    name = "batch-canvas"
+    tools = tools.select_tools(["skill_list", "skill_read"])
+
+    def build_system_prompt(self, scope=None, skills=None, images=None,
+                            canvas_context=None):
+        parts = [
+            "你是 Magpie 批量画布的提示词策划。这是围绕一张画布的持续对话："
+            "用户会一问一答地调整提示词，你要结合之前的对话历史理解「改一下第二张」"
+            "「再来一版更暖的」这类追问。",
+            "用户已经把基准主图和参考图作为多模态图片附在消息里（可能没有图片），"
+            "请**直接看图**，并严格按用户的要求写提示词。",
+            "不要解释、不要寒暄，只输出提示词内容。不要套用任何预设风格、"
+            "结构或模板，不要替用户脑补需求之外的方案。",
+        ]
+        ctx = canvas_context if isinstance(canvas_context, dict) else {}
+        ref_lines = ctx.get("refLines") or []
+        slot_lines = ctx.get("slotLines") or []
+        parts.append("参考图与代号的对应关系（按槽位分类，全部附图都在消息里）：")
+        parts.append("\n".join(ref_lines) if ref_lines else "（无参考图）")
+        if slot_lines:
+            parts.append("\n".join(slot_lines))
+        count = ctx.get("count") or 0
+        if count:
+            parts.append(
+                "本次最多输出 %d 张卡片；如果用户的需求里已经写好了一条完整提示词，"
+                "就只输出这一条，不要擅自扩写成多组。如果 Skill 本身按参考图逐张对应产出"
+                "（如传 N 张出 N 组），以 Skill 和用户的实际素材为准，不要为了凑数虚构额外方案。" % count)
+        global_prompt = str(ctx.get("globalPrompt") or "").strip()
+        if global_prompt:
+            parts.append("画布全局提示词（供参考，不要原样重复）：" + global_prompt)
+        if skills:
+            parts.append(skills)
+        parts.append(CANVAS_OUTPUT_CONTRACT)
+        return "\n".join(parts)
+
+    def run_streaming(self, db, bus, session_id, turn_id, message_id,
+                      history, user_text, images=None, model=None,
+                      scope=None, should_stop=None, skills=None, lib_path="",
+                      canvas_context=None):
+        messages = self.build_messages(
+            history, user_text, images, scope=scope, skills=skills,
+            canvas_context=canvas_context)
         return runner.run_turn(
             db, bus, session_id, turn_id, message_id, messages,
             self.tools, model, scope=scope, should_stop=should_stop,
@@ -515,6 +599,7 @@ def list_agents():
 # 注册内置 Agent。导入本模块即完成注册。
 register_agent(ChatAgent())
 register_agent(SkillCreatorAgent())
+register_agent(BatchCanvasAgent())
 
 
 # ──────────────────────────────────────────────────────────────────────

@@ -345,6 +345,9 @@
                     schedulePublish();
                     break;
                 case 'tool.end':
+                    applyToolEvent(turn, event);
+                    schedulePublish();
+                    break;
                 case 'message.phase':
                     // 进度事件：上下文压缩、上游重试。
                     // 对齐 99AI 的 ``message.phase`` —— 它给的是「正在

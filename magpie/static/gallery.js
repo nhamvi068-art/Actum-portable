@@ -668,6 +668,11 @@ function measureCardBadges() {
         const idPill = card.querySelector('.card-asset-id');
         if (!idPill) continue;
         let cursor = idPill.offsetLeft + idPill.offsetWidth + 4;
+        const pinBadge = card.querySelector('.card-pin-badge');
+        if (pinBadge) {
+            placements.push([pinBadge, cursor]);
+            cursor += pinBadge.offsetWidth + 4;
+        }
         const aiBadge = card.querySelector('.card-ai-badge');
         if (aiBadge) {
             placements.push([aiBadge, cursor]);
@@ -1587,6 +1592,7 @@ async function loadImages() {
                 <div class="card-media">
                 <img src="/api/thumb/${img.cover_image_id || img.id}?w=520" loading="lazy" draggable="false" alt="${escapeAttr(img.filename)}"
                      style="background:${escapeAttr(img.dominant_color||'#333')}" onload="this.style.background='transparent'">
+                ${img.pinned?'<span class="card-pin-badge" title="已置顶，排在当前文件夹最前面">置顶</span>':''}
                 ${img.storage_mode==='reference'?`<span class="card-mode-badge" title="Referenced - not copied">Ref</span>`:''}
                 <span class="card-asset-id">#${img.id}</span>
                 ${img.ai_generated?`<span class="card-ai-badge" title="这张图片由 AI 生成">AI</span>`:''}
@@ -1595,6 +1601,7 @@ async function loadImages() {
                 <div class="card-info">
                     <div class="card-filename">${escapeText(img.filename)}</div>
                     <div class="card-actions">
+                        ${selectMode ? '' : `<button class="card-action-btn is-pin${img.pinned?' is-on':''}" onclick="event.stopPropagation();toggleImagePin(${img.id}, ${img.pinned ? 'true' : 'false'});" title="${img.pinned?'取消置顶':'置顶到当前文件夹第一张'}" aria-label="${img.pinned?'取消置顶':'置顶'}">${img.pinned?PIN_ON_ICON:PIN_OFF_ICON}<span>${img.pinned?'取消置顶':'置顶'}</span></button>`}
                         <button class="card-action-btn" onclick="event.stopPropagation();copyImageToAgent(${img.id});">复制引用</button>
                         <button class="card-action-btn" onclick="event.stopPropagation();fillImageToInputBar(${img.id});" title="作为参考图附加到 AI 输入栏（不会修改提示词）">填入输入栏</button>
                         <button class="card-action-btn" onclick="event.stopPropagation();openLightbox(${img.id});">查看 / 评分</button>
@@ -3867,6 +3874,28 @@ async function rateImage(id,rating) {
 }
 async function noteImage(id,note) {
     await postImageAction(`/api/images/${id}/note`, {note}, '备注保存失败');
+}
+
+/* ── 图库置顶 ─────────────────────────────────────────────────────
+   按文件夹置顶多张：写入 images.pinned_at，列表排序会把这批图提到
+   当前视图最前面。置顶后回到第 1 页重拉网格，这样立刻能看到图片跳到
+   第一位；取消置顶则让它回落到原排序位置。 */
+const PIN_ON_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+const PIN_OFF_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M15 9.34V6h1a2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/></svg>';
+
+async function toggleImagePin(id, currentlyPinned) {
+    const pinned = !currentlyPinned;
+    try {
+        await postImageAction(`/api/images/${id}/pin`, {pinned}, '置顶操作失败');
+    } catch (err) {
+        return;
+    }
+    // 置顶后必须看得到结果：回第 1 页并回到顶部重新拉网格。
+    // 取消置顶同样回到第 1 页，位置变化才直观。
+    currentPage = 1;
+    resetGalleryScroll();
+    await loadImages();
+    showToast(pinned ? '已置顶到当前文件夹最前' : '已取消置顶');
 }
 
 /* The 「×」 of a tag chip.

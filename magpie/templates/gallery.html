@@ -974,7 +974,6 @@
 <script src="/static/batch-canvas/pickers.js?v={{ASSET_VERSION}}"></script>
 <script src="/static/batch-canvas/cards.js?v={{ASSET_VERSION}}"></script>
 <script src="/static/batch-canvas/skill-runner.js?v={{ASSET_VERSION}}"></script>
-<script src="/static/batch-canvas.js?v={{ASSET_VERSION}}"></script>
 <!-- The aurora crystal orb: a canvas renderer for the "AI engine ready"
      light ball. Two places use it — the toolbar trigger (gallery-chat.js)
      and the welcome screen (chat-components.js) — so it must load BEFORE
@@ -994,6 +993,9 @@
 <script src="/static/vue.global.prod.js?v={{ASSET_VERSION}}"></script>
 <link rel="stylesheet" href="/static/chat-components.css?v={{ASSET_VERSION}}" />
 <script src="/static/chat-stream.js?v={{ASSET_VERSION}}"></script>
+<!-- batch-canvas segments are spliced by batch-canvas.js; its skill
+     runner uses window.MagpieChatStream from chat-stream.js at runtime. -->
+<script src="/static/batch-canvas.js?v={{ASSET_VERSION}}"></script>
 <script src="/static/chat-components.js?v={{ASSET_VERSION}}"></script>
 <!-- The gallery picker inside the chat composer. It needs
      window.MagpieChatUI (defined by chat-components.js) and has to be
