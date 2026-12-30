@@ -1,4 +1,4 @@
-﻿# Actum 一键启动包
+# Actum 一键启动包
 
 **官方网站：[https://actum-portable.vercel.app](https://actum-portable.vercel.app)**
 
