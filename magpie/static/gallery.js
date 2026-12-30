@@ -583,6 +583,63 @@ let loadRequestId = 0;
 let sentinelObserver = null;
 let colorBoardHue = 0;
 
+/* ── 滚动锚点：网格被重建时把用户留在原来的位置 ───────────────────
+ *
+ * 图库是 #appMain 在滚（批量画布模式下 #batchCanvas 自己滚）。
+ * 网格重建 / 刷新 / 生成完成都会清空并重新填充 #grid，内容高度瞬间
+ * 塌陷，浏览器把 scrollTop 钳回 0 —— 于是「填入输入栏」「点击生成」
+ * 「打开预览」之后画面就自己跑回顶部。
+ *
+ * 这里在重建前记下当前位置，重建后写回去，并在下一帧和稍后的定时器
+ * 再补写一次：瀑布流排版、图片解码、进度卡插入都会把高度再改一轮，
+ * 只补一次还不够；定时器兜底是为了后台标签页 rAF 被节流的情况。
+ * 主动切换视图 / 项目 / 筛选时调用 resetGalleryScroll() 允许归零。
+ */
+let galleryScrollResetPending = false;
+
+function galleryScrollContainers() {
+    const list = [];
+    const main = document.getElementById('appMain');
+    if (main) list.push(main);
+    const batch = document.getElementById('batchCanvas');
+    if (batch && !batch.classList.contains('hidden') && batch.style.display !== 'none') {
+        list.push(batch);
+    }
+    return list;
+}
+
+function captureGalleryScroll() {
+    if (galleryScrollResetPending) return null;
+    const saved = [];
+    galleryScrollContainers().forEach((el) => {
+        const top = Number(el.scrollTop) || 0;
+        if (top > 0) saved.push({ el, top });
+    });
+    return saved.length ? saved : null;
+}
+
+function restoreGalleryScroll(saved) {
+    if (galleryScrollResetPending) {
+        galleryScrollResetPending = false;
+        return;
+    }
+    if (!saved || !saved.length) return;
+    const apply = () => {
+        saved.forEach((entry) => {
+            if (entry.el.isConnected) entry.el.scrollTop = entry.top;
+        });
+    };
+    apply();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
+    globalThis.setTimeout(apply, 60);
+}
+
+/** 主动切换视图 / 项目 / 筛选时才回到顶部。 */
+function resetGalleryScroll() {
+    galleryScrollResetPending = false;
+    galleryScrollContainers().forEach((el) => { el.scrollTop = 0; });
+}
+
 /* 等待测量 AI 徽标位置的卡片。
  *
  * 徽标的位置要用 id 徽标的 ``offsetLeft`` / ``offsetWidth`` 算出来，
@@ -804,7 +861,15 @@ async function fetchJSON(url) {
     return r.json();
 }
 
-function debounceSearch() { clearTimeout(window._st); window._st = setTimeout(()=>{ currentPage = 1; saveGalleryView(); loadImages(); },300); }
+function debounceSearch() {
+    clearTimeout(window._st);
+    window._st = setTimeout(() => {
+        currentPage = 1;
+        resetGalleryScroll();
+        saveGalleryView();
+        loadImages();
+    }, 300);
+}
 
 function clearGallerySearch() {
     const input = document.getElementById('search');
@@ -812,6 +877,7 @@ function clearGallerySearch() {
     const btn = document.getElementById('clearSearchBtn');
     if (btn) btn.classList.add('hidden');
     currentPage = 1;
+    resetGalleryScroll();
     loadImages();
 }
 
@@ -993,22 +1059,30 @@ async function loadStats() {
  * Every path that can put a picture into the library ends up here, which
  * makes this the one place that has to stay in sync.
  */
+/**
+ * 刷新图库并保留用户当前所在的位置（默认行为）。
+ *
+ * 关预览、生成完成、删除/移动/导入之后都要「原地刷新」：用户滚到
+ * 第几页、滚到哪儿，回来还在那儿。网格重建会把滚动位置钳回 0，页码
+ * 归 1 还会把已经翻出来的页丢掉 —— 所以先记下来，重建之后再放回去。
+ *
+ * 只有显式传 ``{ resetView: true }``（切换视图 / 项目 / 筛选等主动
+ * 跳转）才归零；兼容旧调用方的 ``keepView: false``。
+ *
+ * The counters come first: the master card of the sidebar shows the
+ * total, so the sidebar is repainted once the number is known.
+ *
+ * The failures are swallowed on purpose. This function is called
+ * without awaiting it (from the composer and the task queue), and a
+ * rejected promise would end up as an unhandled rejection in the
+ * console — while a failed refresh is not worth breaking anything
+ * over. The next refresh tries again.
+ */
 async function refreshGallery(options) {
-    const keepView = !!(options && options.keepView);
-    // 关预览后的刷新要「原地刷新」：用户滚到第几页、滚到哪儿，
-    // 回来还在那儿。网格重建会把滚动位置钳回 0，页码归 1 还会把
-    // 已经翻出来的页丢掉 —— 所以先记下来，重建之后再放回去。
-    const scrollEl = document.getElementById('appMain');
-    const savedTop = keepView && scrollEl ? scrollEl.scrollTop : 0;
+    const keepView = !(options && options.resetView)
+        && !(options && options.keepView === false);
+    const scrollAnchor = keepView ? captureGalleryScroll() : null;
     const savedPage = keepView ? currentPage : 1;
-    // The counters come first: the master card of the sidebar shows the
-    // total, so the sidebar is repainted once the number is known.
-    //
-    // The failures are swallowed on purpose. This function is called
-    // without awaiting it (from the composer and the task queue), and a
-    // rejected promise would end up as an unhandled rejection in the
-    // console — while a failed refresh is not worth breaking anything
-    // over. The next refresh tries again.
     try {
         await loadStats();
         // A refresh REPLACES the grid, so the pagination has to start
@@ -1027,13 +1101,9 @@ async function refreshGallery(options) {
             currentPage = page;
             await loadImages();
         }
-        if (keepView && savedTop > 0 && scrollEl) {
-            // 卡片高度由 masonry 的比例预留，布局已经稳定；
-            // 再等一帧，让图片的内联样式落定后写回位置。
-            const apply = () => { scrollEl.scrollTop = savedTop; };
-            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
-            else apply();
-        }
+        // 网格重建之后写回位置；rAF 和定时器补写抵消 masonry 排版、
+        // 图片解码带来的高度变化。
+        restoreGalleryScroll(scrollAnchor);
     } catch (err) {
         console.warn('Failed to refresh the gallery:', err);
     }
@@ -1250,6 +1320,7 @@ function setColorFilter(color, immediate=false, options={}) {
     colorFilterOpen = false;
     currentFilter.color = normalized;
     currentPage = 1;
+    resetGalleryScroll();
     const search = document.getElementById('search');
     if (normalizeHexColor(search.value)) search.value = '';
     renderColorFilter();
@@ -1265,6 +1336,7 @@ function clearColorFilter() {
     currentFilter.color = null;
     colorFilterOpen = false;
     currentPage = 1;
+    resetGalleryScroll();
     renderColorFilter();
     loadImages();
 }
@@ -1288,6 +1360,7 @@ function setRateFilter(rating) {
     currentFilter.rating = rating;
     currentFilter.tag = null;
     currentPage = 1;
+    resetGalleryScroll();
     document.getElementById('search').value = '';
     syncClearSearchBtn();
     saveGalleryView();
@@ -1303,6 +1376,7 @@ function toggleFormatFilterMenu() {
 function setFormatFilter(format) {
     currentFilter.format = format;
     currentPage = 1;
+    resetGalleryScroll();
     document.getElementById('search').value = '';
     syncClearSearchBtn();
     document.getElementById('format-filter')?.classList.remove('open');
@@ -1317,6 +1391,7 @@ function setFilter(key, val) {
     if (key === 'tag') currentFilter.rating = null;
     if (key === 'rating') currentFilter.tag = null;
     currentPage = 1;
+    resetGalleryScroll();
     document.getElementById('search').value = '';
     syncClearSearchBtn();
     syncFilterUI();
@@ -1417,6 +1492,12 @@ async function loadImages() {
     const grid = document.getElementById('grid');
     const spin = document.getElementById('spinner');
     spin.style.display = 'block';
+    // 第 1 页会清空 #grid，浏览器随之把 #appMain.scrollTop 钳回 0。
+    // 先记下位置，等网格重建完再放回去（切视图/项目/筛选时由
+    // resetGalleryScroll() 显式放行归零）。
+    const rebuildsGrid = currentPage === 1 && grid
+        && !grid.classList.contains('hidden');
+    const scrollAnchor = rebuildsGrid ? captureGalleryScroll() : null;
     const params = new URLSearchParams({page: currentPage, per_page: 60, sort: currentFilter.sort});
     if (currentFilter.tag) params.set('tag', currentFilter.tag);
     if (currentFilter.rating) params.set('rating', currentFilter.rating);
@@ -1592,6 +1673,7 @@ async function loadImages() {
     // 一次重排要读 60 张卡片的 computed style —— 少一次就少一次
     // 强制同步重排。
     if (window.MagpieProgressCard) window.MagpieProgressCard.render();
+    restoreGalleryScroll(scrollAnchor);
 }
 
 function namedFilePath(img) {
@@ -1732,6 +1814,10 @@ async function openLightbox(id, options) {
 
     window._lbCurrentId = numericId;
     GalleryState.activeImageId = numericId;
+    // 记住打开时所在的视图 / 预览源 —— 若期间助手异步切到了画布，
+    // 关灯箱仍按原来的来源刷新图库，不会漏掉刚改的评分 / 备注 / 删除。
+    _peState.openSourceView = currentView;
+    _peState.openSourceHost = previewSourceHost();
     setLightboxInfoPopover(false);
     const openSeq = ++_peState.openSeq;
 
@@ -3359,14 +3445,22 @@ async function closeLightbox(options) {
     showComposerAfterPreview();
     const returnFocus = _peState.returnFocus;
     _peState.returnFocus = null;
+    // 关闭预览时还回焦点，但不要因为聚焦把祖先滚动容器甩到别处。
     if (returnFocus && typeof returnFocus.focus === 'function' && returnFocus.isConnected) {
-        try { returnFocus.focus(); } catch (_e) {}
+        try { returnFocus.focus({ preventScroll: true }); } catch (_e) {
+            try { returnFocus.focus(); } catch (_e2) {}
+        }
     }
     /* 图库里关闭预览要刷新网格（评分 / 备注 / 删除都可能改了数据）。
        批量画布模式下图库网格根本看不见，refreshGallery() 会把页码重置、
        整页重拉一遍，反而打断画布：让画布自己决定关灯箱后做什么。 */
-    if (currentView === 'batch') {
-        const host = previewSourceHost();
+    const openedInBatch = _peState.openSourceView === 'batch';
+    const host = openedInBatch
+        ? (_peState.openSourceHost || previewSourceHost())
+        : null;
+    _peState.openSourceView = null;
+    _peState.openSourceHost = null;
+    if (openedInBatch) {
         if (host && typeof host.onClosed === 'function') host.onClosed();
     } else if (typeof refreshGallery === 'function') {
         // 原地刷新：页码和滚动位置都保留，退出预览不会跳回顶部。
@@ -3945,14 +4039,7 @@ async function renameImage(id,filename) {
     }
     await r.json();
     showToast('已重命名图片');
-    const inPreview = document.getElementById('lightbox')?.classList.contains('open')
-        && Number(window._lbCurrentId) === Number(id);
-    if (inPreview) {
-        await openLightbox(id, {refreshDetails: true});
-        return;
-    }
-    currentPage = 1;
-    loadImages();
+    await refreshGallery();
 }
 function showDeleteImageConfirm(id) {
     const area = document.getElementById('image-delete-area');
@@ -4607,6 +4694,13 @@ function applyGalleryView(view) {
     GalleryState.view = view;
     currentView = view;
     syncViewSwitch(view);
+    // 工作区模式跟着视图走 —— 任何路径（顶部切换、左侧项目卡、
+    // 文件夹卡、助手按钮）进出批量画布，助手的自动同步总开关都不会失步。
+    if (window.MagpieGalleryContext
+        && typeof window.MagpieGalleryContext.setWorkspaceMode === 'function') {
+        window.MagpieGalleryContext.setWorkspaceMode(
+            view === 'batch' ? 'batch' : 'gallery');
+    }
     const grid = document.getElementById('grid');
     const folderGrid = document.getElementById('folder-grid');
     const batch = document.getElementById('batchCanvas');
@@ -4631,6 +4725,7 @@ function showAllImages() {
     window._lastFolderName = null;
     window._lastFolderCount = null;
     currentPage = 1;
+    resetGalleryScroll();
     applyGalleryView('grid');
     hideBatchCanvas();
     setActiveTab('all');
@@ -4651,6 +4746,7 @@ function showFiles() {
     window._lastFolderName = null;
     window._lastFolderCount = null;
     currentPage = 1;
+    resetGalleryScroll();
     applyGalleryView('folders');
     hideBatchCanvas();
     setActiveTab('files');
@@ -4692,8 +4788,11 @@ function hideBatchCanvas() {
 function syncViewSwitch(view) {
     const host = document.getElementById('viewSwitch');
     if (!host) return;
+    // 文件夹概览 / 项目下的图片仍属于「图库」这一侧，
+    // 顶部两个按钮里「图库」保持高亮；只有画布时「批量画布」高亮。
     host.querySelectorAll('.view-btn').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.view === view);
+        btn.classList.toggle('active', btn.dataset.view === 'batch'
+            ? view === 'batch' : view !== 'batch');
     });
 }
 
@@ -4727,8 +4826,14 @@ function setGalleryView(view) {
             if (UIState) {
                 UIState.write(BATCH_RETURN_FOLDER_KEY, batchReturnFolderId);
             }
+            // 从图库切进画布：画布从顶部开始。
+            resetGalleryScroll();
         }
         applyGalleryView('batch');
+        // 进画布时清掉图库的选择模式与已选图片 —— 隐藏网格上的
+        // 「全选 / 删除」绝不能作用在用户看不见的图上。
+        clearSelection();
+        setOpenSubbar(null);
         currentPage = 1;
         syncViewSwitch('batch');
         // 项目上下文**保持不变** —— 助手和画布都要用它决定图落哪儿。
@@ -4792,6 +4897,7 @@ async function openFolderImages(fid) {
     currentFilter.tag = null;
     currentFilter.rating = null;
     currentPage = 1;
+    resetGalleryScroll();
     document.getElementById('search').value = '';
     syncClearSearchBtn();
     hideBatchCanvas();
@@ -4857,9 +4963,15 @@ function publishGalleryContext(folderId, folderName) {
     if (!context) return;
     if (folderId === null || folderId === undefined) {
         context.clearFolder();
-        return;
+    } else {
+        context.setFolder(folderId, folderName || '');
     }
-    context.setFolder(folderId, folderName || '');
+    // 同步给 Pixso 插件：插件回存画布图层时默认进入主图库当前项目文件夹。
+    fetch('/api/pixso-bridge/folder-context', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderId: folderId === null || folderId === undefined ? null : folderId, folderName: folderName || '' }),
+    }).catch(() => {});
 }
 
 async function copyFolderRefs(fid, fname) {
@@ -5217,7 +5329,7 @@ async function toggleSelectAll() {
     } catch(e) {
         const code = (e && e.message) || '';
         showToast(code === '404'
-            ? '全选失败：服务器版本较旧，请重启 Actum 后再试'
+            ? '全选失败：服务器版本较旧，请重启 Magpie 后再试'
             : '全选失败：' + code + '，请重试');
     } finally {
         selectAllLoading = false;
@@ -5230,7 +5342,8 @@ function renderTopActionBar() {
     const bar = document.getElementById('top-action-bar');
     const btn = document.getElementById('select-all-btn');
     if (!bar || !btn) return;
-    const active = selectMode && currentView !== 'folders';
+    const active = selectMode && currentView !== 'folders'
+        && currentView !== 'batch';
     bar.classList.toggle('active', active);
     btn.disabled = selectAllLoading || !active;
     btn.classList.toggle('active', allSelectActive);
@@ -6161,8 +6274,11 @@ function restoreWorkspaceTab() {
  * A reload used to drop all of it and land on "所有图片", which lost
  * the project the user was working in.
  */
-function saveGalleryView() {
+function saveGalleryView(options) {
     if (!UIState) return;
+    // 在批量视图里刷新页面，只是恢复画布 —— 不要用空白筛选条件
+    // 把用户之前在图库里存的筛选 / 排序永久覆盖掉。
+    if (currentView === 'batch' && !(options && options.force)) return;
     const search = document.getElementById('search');
     UIState.write(GALLERY_VIEW_KEY, {
         view: currentView,
@@ -6240,6 +6356,16 @@ function restoreGalleryView() {
         // 存进视图状态（下次刷新还得靠它）。
         if (batchReturnFolderId) {
             currentFilter.folder_id = parseInt(batchReturnFolderId);
+        }
+        // 项目名要现取（文件夹列表里才有）—— 不然先以空名字发布一次
+        // 上下文，助手的「当前项目」会闪成默认值、还多发一轮请求。
+        if (batchReturnFolderId) {
+            const known = (wsProjects || []).find(
+                (x) => String(x.id) === String(batchReturnFolderId));
+            if (known && known.name) {
+                batchReturnFolderName = known.name;
+                window._lastFolderName = known.name;
+            }
         }
     // ``currentView/GalleryState.view`` is set to batch first —
     // ``setGalleryView`` checks it to decide whether this is the first

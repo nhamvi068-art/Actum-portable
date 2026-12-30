@@ -96,8 +96,20 @@ window.MagpieBatchCanvasParts.push(
             if (node.parentNode) node.parentNode.removeChild(node);
         });
 
+        // 非卡片子节点（网格末尾的「放到末尾」落点 .bc-drop-end）必须
+        // 留在最后一张卡之后 —— 上面的倒序 insertBefore 以 null 为首个
+        // 锚点，最后一张卡会被 append 到网格真正的末尾、绕过这个落点，
+        // 把它留在最前面（切 5/6 列只重画卡片区时最明显）。把非卡片
+        // 节点依次 appendChild 挪回末尾（已在末尾的挪动是无操作）。
+        Array.prototype.slice.call(grid.children || []).forEach((node) => {
+            if (!node.getAttribute) return;
+            if (node.getAttribute('data-card-id')) return;
+            grid.appendChild(node);
+        });
+
         // 新卡片里的图挂上懒加载观察。
         observeLazyImagesIn(grid);
+        cardHoverPreview.sync();
     }
 
     /**
@@ -232,18 +244,26 @@ window.MagpieBatchCanvasParts.push(
     function renderBatchBar() {
         const count = State.selected ? State.selected.size : 0;
         if (!count) return '';
+        const busy = !!State.batchActionBusy;
+        const armed = !!State.batchDeleteArmed;
+        const disabled = busy ? ' disabled' : '';
+        const delLabel = busy ? '处理中…'
+            : (armed ? '确认删除 ' + count + ' 张？' : '批量删除');
         return '<div class="bc-batch-bar">' +
             '<span class="bc-batch-count">已选 ' + count + ' 张</span>' +
             '<button class="bc-btn bc-btn--mini" data-batch="generate" ' +
-                'title="只生成选中的这几张">批量生成</button>' +
+                'title="只生成选中的这几张"' + disabled + '>' +
+                (busy ? '处理中…' : '批量生成') + '</button>' +
             '<button class="bc-btn bc-btn--mini" data-batch="applyGlobal" ' +
-                'title="把全局提示词套用到选中的卡（已独立微调的不动）">' +
-                '批量套用全局</button>' +
+                'title="把全局提示词套用到选中的卡（已独立微调的不动）"' +
+                disabled + '>批量套用全局</button>' +
             '<button class="bc-btn bc-btn--mini" data-batch="resetGlobal" ' +
-                'title="把选中的卡拉回跟随全局">批量恢复同步</button>' +
-            '<button class="bc-btn bc-btn--mini bc-btn--danger-ghost" ' +
-                'data-batch="delete" title="删除选中的卡片">' +
-                '批量删除</button>' +
+                'title="把选中的卡拉回跟随全局"' + disabled + '>' +
+                '批量恢复同步</button>' +
+            '<button class="bc-btn bc-btn--mini bc-btn--danger-ghost' +
+                (armed ? ' is-armed' : '') + '" ' +
+                'data-batch="delete" title="删除选中的卡片"' + disabled + '>' +
+                delLabel + '</button>' +
             '<button class="bc-btn bc-btn--mini bc-btn--ghost" ' +
                 'data-select-none="1">取消选择</button>' +
             '</div>';
@@ -1157,6 +1177,8 @@ window.MagpieBatchCanvasParts.push(
     const cardHistoryMenu = {
         node: null,
         cardId: null,
+        anchorBtn: null,
+        scrollBound: false,
 
         ensure() {
             if (this.node && this.node.isConnected) return this.node;
@@ -1177,6 +1199,17 @@ window.MagpieBatchCanvasParts.push(
             document.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape') this.close();
             });
+            if (!this.scrollBound) {
+                this.scrollBound = true;
+                // 滚动 / 缩放时菜单会脱离锚点 —— 直接关掉，
+                // 不留一颗飘在旧坐标上的悬空菜单。
+                window.addEventListener('scroll', () => {
+                    if (this.cardId) this.close({ restoreFocus: false });
+                }, true);
+                window.addEventListener('resize', () => {
+                    if (this.cardId) this.close({ restoreFocus: false });
+                });
+            }
             return div;
         },
 
@@ -1215,13 +1248,15 @@ window.MagpieBatchCanvasParts.push(
             if (firstThumb && typeof firstThumb.focus === 'function') firstThumb.focus();
         },
 
-        close() {
+        close(options) {
             this.cardId = null;
             if (this.anchorBtn) {
                 this.anchorBtn.setAttribute('aria-expanded', 'false');
-                if (this.anchorBtn.isConnected
+                if ((!options || options.restoreFocus !== false)
+                    && this.anchorBtn.isConnected
                     && typeof this.anchorBtn.focus === 'function') {
-                    try { this.anchorBtn.focus(); } catch (err) {}
+                    try { this.anchorBtn.focus({ preventScroll: true }); }
+                    catch (err) { this.anchorBtn.focus(); }
                 }
                 this.anchorBtn = null;
             }

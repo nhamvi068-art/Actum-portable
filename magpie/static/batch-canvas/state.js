@@ -30,6 +30,9 @@ window.MagpieBatchCanvasParts.push(
         // 是同一工作区的两端，池子只活在浏览器内存的话，刷新一次
         // 两端就对不上了，「自动绑定」也就无从谈起。
         pool: { mainImageId: null, refs: [] },
+        // 固定槽位矩阵里的空槽（纯内存，落库只存已选图）。
+        // 键为 slotType，值是一组唯一槽位 key。
+        poolEmptySlots: { person: [], mood: [], sellingPoint: [] },
         // 网格列数（6 / 5 / 4 / 3）。
         gridCols: 5,
         generating: false,
@@ -97,6 +100,35 @@ window.MagpieBatchCanvasParts.push(
         // 少一点才审得过来。它只活在内存里：它描述的是「这一次想裂
         // 几张」，不是画布的数据。
         aiFissionCount: 6,
+        // 画布内 Skill 生成（图库助手同款 Skill + 文本模型）。
+        // 对话输入是它专用的「补充要求」草稿，和全局提示词分开 ——
+        // 全局提示词会实时同步给所有跟随卡片，不该被对话冲掉。
+        skillName: '',
+        skillInput: '',
+        // /api/skills 返回的技能清单。
+        skills: [],
+        // 当前激活的文本模型（/api/chat/models 的 defaultModel / defaultModelName）。
+        textModel: '',
+        textModelName: '',
+        // 弹层状态（与图库助手 chat-skill-pop 同源）。
+        skillMenuOpen: false,
+        skillMenuTab: 'general',
+        skillMenuQuery: '',
+        skillRename: '',
+        skillRenameText: '',
+        _skillMenuNode: null,
+        // 流式生成中的状态：思考过程、正文预览、是否忙碌。
+        // 计时口径和图库助手 ActivityRow 一致：startedAt 起表，
+        // 结束后把耗时冻结在 elapsedMs 上。
+        skillBusy: false,
+        skillThinking: '',
+        skillPreview: '',
+        skillThinkingOpen: true,
+        skillStartedAt: 0,
+        skillElapsedMs: 0,
+        _skillTimer: null,
+        // 当前正在跑的 SSE 流，供「停止」用。
+        _skillStream: null,
         // 全局提示词是不是**实时同步**给「跟随全局」的卡片。
         //
         // 默认**开** —— 「全局」两个字就该是这个意思：用户在顶部
@@ -228,6 +260,48 @@ window.MagpieBatchCanvasParts.push(
         return State.cardIndex.get(cardId);
     }
 
+    /**
+     * 切换画布 / 新建画布时清理只属于「上一次浏览」的界面状态。
+     *
+     * 选中、筛选、搜索、撤销快照若不清理，会带着上一张画布的卡片 id
+     * 或参考图状态跑到新画布上，导致批量操作误删、莫名过滤。
+     */
+    function resetCanvasUiState() {
+        State.selected.clear();
+        State.filter = 'all';
+        State.sort = 'slot';
+        State.search = '';
+        if (State.searchTimer) {
+            window.clearTimeout(State.searchTimer);
+            State.searchTimer = null;
+        }
+        if (State.undoCardTimer) {
+            window.clearTimeout(State.undoCardTimer);
+            State.undoCardTimer = null;
+        }
+        State.undoCard = null;
+        if (State.undoPoolTimer) {
+            window.clearTimeout(State.undoPoolTimer);
+            State.undoPoolTimer = null;
+        }
+        State.undoPool = null;
+        State.dragId = null;
+        State.dragOverId = null;
+        State.previewImageByCard = {};
+        State.duplicateRejected.clear();
+        State.pool = { mainImageId: null, refs: [] };
+        resetPoolEmptySlots();
+        State.globalPrompt = '';
+        State.globalPromptApplied = '';
+        if (State._globalPromptTimer) {
+            window.clearTimeout(State._globalPromptTimer);
+            State._globalPromptTimer = null;
+        }
+        if (typeof cancelPendingPoolSave === 'function') {
+            cancelPendingPoolSave();
+        }
+    }
+
     function esc(text) {
         return String(text == null ? '' : text)
             .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -236,6 +310,23 @@ window.MagpieBatchCanvasParts.push(
 
     /* ── 池子的便捷访问 ─────────────────────────────── */
     /* ── 池子的便捷访问 ────────────────────────────────────────── */
+
+    /** 固定槽位类型：四视图直接绑定 mainImageId，其余落在 refs[].slotType。 */
+    const SLOT_TYPES = ['fourView', 'person', 'mood', 'sellingPoint', 'ref'];
+    const SLOT_EMPTY_GROUPS = ['person', 'mood', 'sellingPoint'];
+
+    /** 槽位类型对应的分类名 —— 供 category / 提示词 / 下游统一使用。 */
+    const SLOT_CATEGORIES = {
+        fourView: '主图',
+        person: '人物',
+        mood: '调性图',
+        sellingPoint: '卖点图',
+        ref: '参考图',
+    };
+
+    function poolSlotCategory(slotType) {
+        return SLOT_CATEGORIES[slotType] || '参考图';
+    }
 
     /** 池子里的参考图（数组副本，可安全遍历）。 */
     function poolRefs() {
@@ -250,6 +341,62 @@ window.MagpieBatchCanvasParts.push(
     /** 池子里**被勾选**的参考图 —— 只有它们参与批量生成。 */
     function selectedRefs() {
         return poolRefs().filter((ref) => ref.selected !== false);
+    }
+
+    /** 旧内存池子的 ref 没有 slotType 时按兼容类型归位。 */
+    function normalizePoolSlotTypes() {
+        poolRefs().forEach((ref) => {
+            if (!ref) return;
+            let type = SLOT_TYPES.indexOf(ref.slotType) >= 0
+                ? ref.slotType : 'ref';
+            // 兼容旧库 / 旧后端（没有 slot_type 列，只存了 category）：
+            // 按分类名把图放回对应槽位，避免又掉进「旧参考图」。
+            if (type === 'ref' && ref.category) {
+                const category = String(ref.category);
+                if (category === '人物') type = 'person';
+                else if (category === '调性图' || category === '调性') type = 'mood';
+                else if (category === '卖点图' || category === '卖点') {
+                    type = 'sellingPoint';
+                }
+            }
+            ref.slotType = type;
+            if (type !== 'ref') ref.category = poolSlotCategory(type);
+        });
+    }
+
+    function resetPoolEmptySlots() {
+        State.poolEmptySlots = { person: [], mood: [], sellingPoint: [] };
+    }
+
+    /** 按槽位类型取已落图的 ref；fourView 走 mainImageId。 */
+    function poolSlotsByType(type) {
+        if (type === 'fourView') return [];
+        normalizePoolSlotTypes();
+        return poolRefs().filter((ref) => ref.slotType === type);
+    }
+
+    function poolEmptySlotKeys(type) {
+        if (!State.poolEmptySlots) resetPoolEmptySlots();
+        return State.poolEmptySlots[type] || [];
+    }
+
+    let _poolSlotSeed = 1;
+    function nextPoolSlotKey(type) {
+        return type + '-slot-' + Date.now() + '-' + (_poolSlotSeed++);
+    }
+
+    /** 统一构造带槽位类型的 ref 对象。 */
+    function makePoolRef(imageId, slotType, label) {
+        const type = SLOT_TYPES.indexOf(slotType) >= 0 ? slotType : 'ref';
+        const nextCode = 'REF_' + String(poolRefs().length + 1).padStart(2, '0');
+        return {
+            id: Number(imageId),
+            code: nextCode,
+            category: poolSlotCategory(type),
+            slotType: type,
+            label: label || '',
+            selected: true,
+        };
     }
 
     /**
@@ -814,26 +961,27 @@ window.MagpieBatchCanvasParts.push(
     function saveParams() {
         if (!State.canvasId) {
             // 还没有画布 —— 先建一个，参数才有地方放。
-            ensureCanvas()
-                .then(() => saveParams())
-                .catch((err) => {
-                    console.warn('[magpie] 画布参数保存失败', err);
-                });
-            return;
+            return ensureCanvas()
+                .then(() => saveParams());
         }
-        api('/api/batch/canvases/' + encodeURIComponent(State.canvasId)
+        const target = String(State.canvasId);
+        return api('/api/batch/canvases/' + encodeURIComponent(target)
             + '/params', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(State.params),
         }).then((data) => {
+            // 切走画布后迟到的回包不得把旧参数并进新画布。
+            if (String(State.canvasId || '') !== target) return;
             if (data && data.canvas && data.canvas.params) {
                 State.params = Object.assign({}, State.params,
                     data.canvas.params);
             }
         }).catch((err) => {
             console.warn('[magpie] 画布参数保存失败', err);
-            toast('参数没能存住', 'error');
+            if (String(State.canvasId || '') === target) {
+                toast('参数没能存住', 'error');
+            }
         });
     }
 

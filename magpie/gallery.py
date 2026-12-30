@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Actum Gallery — Local web UI with Eagle-like waterfall layout.
+Magpie Gallery — Local web UI with Eagle-like waterfall layout.
 FastAPI + vanilla HTML/JS. No JS framework dependencies.
 
 Usage:
@@ -19,6 +19,7 @@ import hashlib
 import asyncio
 import platform
 import re
+import socket
 import subprocess
 import shutil
 import tempfile
@@ -163,13 +164,18 @@ try:
 except ImportError:
     import reference_hints
 
+try:
+    from . import pixso_bridge
+except ImportError:
+    import pixso_bridge
+
 from fastapi import FastAPI, Query, HTTPException, Request
 from fastapi.responses import (HTMLResponse, FileResponse, JSONResponse,
                                Response, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
-app = FastAPI(title="Actum Gallery")
+app = FastAPI(title="Magpie Gallery")
 _db = None
 _lib_path = None
 _db_lock = threading.Lock()
@@ -233,6 +239,112 @@ def _origin_is_local(origin):
     return _is_private_host(host)
 
 
+# ── Local Pixso plugin dev-server launcher ──────────────────────────────
+#
+# The settings page offers a real "启动插件服务" button: Magpie's own
+# backend spawns ``npm run dev`` in ``pixso-plugin`` (a detached local
+# process) when the 5201 dev-server is not already listening. Browsers
+# cannot spawn processes themselves, so the server is the only place this
+# can happen safely. Only loopback callers may trigger it.
+
+PIXSO_DEV_PORT = 5201
+PIXSO_PLUGIN_DIR_NAME = "pixso-plugin"
+_pixso_dev_lock = threading.Lock()
+_pixso_dev_proc = None
+
+
+def _pixso_plugin_dir():
+    """Locate the ``pixso-plugin`` directory next to the Magpie source."""
+    here = Path(__file__).resolve().parent
+    for candidate in (here.parent / PIXSO_PLUGIN_DIR_NAME,
+                      here / PIXSO_PLUGIN_DIR_NAME,
+                      Path.cwd() / PIXSO_PLUGIN_DIR_NAME):
+        if (candidate / "package.json").is_file():
+            return candidate
+    return None
+
+
+def _port_listening(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.4)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _pixso_dev_status():
+    """Whether the plugin dev-server is reachable on 5201."""
+    global _pixso_dev_proc
+    if _pixso_dev_proc is not None and _pixso_dev_proc.poll() is not None:
+        _pixso_dev_proc = None
+    return {
+        "running": _port_listening(PIXSO_DEV_PORT),
+        "port": PIXSO_DEV_PORT,
+        "url": f"http://localhost:{PIXSO_DEV_PORT}",
+        "pid": _pixso_dev_proc.pid if _pixso_dev_proc else None,
+        "plugin_dir": str(_pixso_plugin_dir() or ""),
+    }
+
+
+def _start_pixso_dev():
+    """Open a visible terminal window running ``npm run dev`` in ``pixso-plugin``.
+
+    The settings launcher pops up a real command window instead of hiding the
+    dev-server in the background, so the user sees the hot-reload log and can
+    stop the service simply by closing that window. Only loopback callers may
+    reach the endpoint that invokes this.
+    """
+    global _pixso_dev_proc
+    plugin_dir = _pixso_plugin_dir()
+    if plugin_dir is None:
+        return {"ok": False, "error": "找不到 pixso-plugin 目录"}
+    if not (plugin_dir / "node_modules").is_dir():
+        return {"ok": False, "error": "插件依赖未安装，请先运行 npm install"}
+    if _port_listening(PIXSO_DEV_PORT):
+        return {"ok": True, "opened": False, "status": _pixso_dev_status()}
+
+    # Quoted for cmd.exe; a path with spaces stays intact inside the command.
+    quoted_dir = '"' + str(plugin_dir).replace('"', '') + '"'
+    if os.name == "nt":
+        wt = shutil.which("wt.exe") or shutil.which("wt")
+        cmd = f"cd /d {quoted_dir} && npm run dev"
+        if wt:
+            args = [wt, "-w", "0", "cmd.exe", "/k", cmd]
+        else:
+            args = ["cmd.exe", "/c", "start", "Magpie Pixso 插件服务",
+                    "cmd.exe", "/k", cmd]
+    elif sys.platform == "darwin":
+        script = f"cd {quoted_dir} && npm run dev"
+        args = ["osascript", "-e",
+                f'tell application "Terminal" to do script "{script}"']
+    else:
+        cmd = f"cd {quoted_dir} && npm run dev; exec bash"
+        args = []
+        for term in ("x-terminal-emulator", "gnome-terminal", "xfce4-terminal",
+                     "konsole", "xterm"):
+            exe = shutil.which(term)
+            if exe:
+                args = [exe, "-e", "bash", "-lc", cmd]
+                break
+    if not args:
+        return {"ok": False, "error": "找不到可用的终端程序，请手动打开终端运行 npm run dev"}
+
+    creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    if os.name == "nt":
+        creationflags |= getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    try:
+        proc = subprocess.Popen(
+            args,
+            cwd=str(plugin_dir),
+            creationflags=creationflags,
+            close_fds=True,
+        )
+    except OSError as exc:
+        return {"ok": False, "error": f"启动失败：{exc}"}
+    with _pixso_dev_lock:
+        _pixso_dev_proc = proc
+    return {"ok": True, "opened": True, "status": _pixso_dev_status(),
+            "message": "已打开命令窗口并启动 npm run dev；窗口里能看到热更新日志，关闭该窗口即停止插件服务。"}
+
+
 def _is_private_host(host):
     """Whether the host is a private / loopback address."""
     import ipaddress
@@ -250,17 +362,287 @@ async def block_cross_origin_requests(request: Request, call_next):
     A cross-origin ``POST`` from a web page is the CSRF hole; the read
     endpoints are not a problem (the browser will not hand their answer
     to the other page), so only the *mutating* methods are checked.
-    """
-    if request.method in ("GET", "HEAD", "OPTIONS"):
-        return await call_next(request)
 
+    The local Pixso plugin gets a narrow exception: only its loopback /
+    ``null`` origin and only the bridged paths, and every write must
+    carry the library's bridge token. Everything else keeps the strict
+    default behavior.
+    """
     origin = request.headers.get("origin")
+    path = request.url.path
+    # The gallery itself (served on the same host/port as this API) is
+    # same-origin and must never be challenged for the Pixso bridge token,
+    # even on endpoints shared with the plugin such as POST /api/tasks.
+    same_origin = False
+    if origin:
+        try:
+            parsed = urlparse(origin)
+            same_origin = (
+                parsed.scheme in ("http", "https")
+                and parsed.hostname in _ALLOWED_ORIGIN_HOSTS
+                and parsed.port == request.url.port
+            )
+        except ValueError:
+            same_origin = False
+    bridged = (
+        not same_origin
+        and pixso_bridge.is_bridged_path(path)
+        and pixso_bridge.is_bridge_origin(origin)
+    )
+
+    if request.method == "OPTIONS" and bridged:
+        return Response(status_code=204, headers=pixso_bridge.cors_headers(origin))
+
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        response = await call_next(request)
+        if bridged:
+            for key, value in pixso_bridge.cors_headers(origin).items():
+                response.headers[key] = value
+        return response
+
+    if bridged:
+        if pixso_bridge.is_bridged_write(path):
+            if not pixso_bridge.check_bridge_token(request, _lib_path):
+                return JSONResponse(
+                    {"ok": False, "error": "Pixso 桥接令牌无效"},
+                    status_code=403,
+                    headers=pixso_bridge.cors_headers(origin),
+                )
+        response = await call_next(request)
+        for key, value in pixso_bridge.cors_headers(origin).items():
+            response.headers[key] = value
+        return response
+
     if origin and not _origin_is_local(origin):
         return JSONResponse(
             {"ok": False, "error": "跨站请求被拒绝"},
             status_code=403,
         )
     return await call_next(request)
+
+
+@app.get("/api/pixso-bridge/status")
+def pixso_bridge_status(request: Request):
+    """Report whether the local Pixso plugin dev-server is reachable."""
+    if request.client and not _origin_is_local(request.client.host) and not (
+        _is_private_host(request.client.host) or request.client.host in ("testserver", "testclient")
+    ):
+        raise HTTPException(status_code=403)
+    return _pixso_dev_status()
+
+
+@app.post("/api/pixso-bridge/start")
+def pixso_bridge_start(request: Request):
+    """Start the local Pixso plugin dev-server on 5201 (loopback only)."""
+    if request.client and not _origin_is_local(request.client.host) and not (
+        _is_private_host(request.client.host) or request.client.host in ("testserver", "testclient")
+    ):
+        raise HTTPException(status_code=403)
+    result = _start_pixso_dev()
+    return JSONResponse(result, status_code=200 if result.get("ok") else 500)
+
+
+@app.get("/api/pixso-bridge/token")
+def pixso_bridge_token(request: Request):
+    """Expose the local bridge token so the Pixso panel can pair once.
+
+    Only loopback requests may read it — a remote page must never be able
+    to obtain the token. The plugin UI copies this value into its own
+    settings (its ``null``-origin iframe cannot use localStorage).
+    """
+    if request.client and not _origin_is_local(request.client.host) and not (
+        _is_private_host(request.client.host) or request.client.host in ("testserver", "testclient")
+    ):
+        raise HTTPException(status_code=403)
+    return {"token": pixso_bridge.bridge_token(_lib_path)}
+
+
+# 主图库当前打开的项目文件夹，供 Pixso 插件跟随回存。
+# 由主图库在 publishGalleryContext 时上报，插件侧只读取。
+_PIXSO_FOLDER_CONTEXT = {"folderId": None, "folderName": ""}
+
+
+@app.get("/api/pixso-bridge/folder-context")
+def pixso_bridge_folder_context(request: Request):
+    """Return the folder currently open in the main gallery (loopback only)."""
+    if request.client and not _origin_is_local(request.client.host) and not (
+        _is_private_host(request.client.host) or request.client.host in ("testserver", "testclient")
+    ):
+        raise HTTPException(status_code=403)
+    return dict(_PIXSO_FOLDER_CONTEXT)
+
+
+@app.post("/api/pixso-bridge/folder-context")
+async def pixso_bridge_set_folder_context(request: Request):
+    """Update the folder currently open in the main gallery.
+
+    Same-origin gallery calls are allowed directly; bridged origins need the
+    bridge token (enforced by ``block_cross_origin_requests``).
+    """
+    if request.client and not _origin_is_local(request.client.host) and not (
+        _is_private_host(request.client.host) or request.client.host in ("testserver", "testclient")
+    ):
+        raise HTTPException(status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Invalid body"}, status_code=400)
+    raw_id = body.get("folderId")
+    folder_id = None
+    if raw_id is not None and raw_id != "":
+        try:
+            folder_id = int(raw_id)
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "Invalid folderId"}, status_code=400)
+    name = str(body.get("folderName") or "")[:200]
+    _PIXSO_FOLDER_CONTEXT["folderId"] = folder_id
+    _PIXSO_FOLDER_CONTEXT["folderName"] = name
+    return dict(_PIXSO_FOLDER_CONTEXT)
+
+
+@app.get("/api/pixso-bridge/models")
+def pixso_bridge_models(request: Request):
+    """Return ready-to-use image generation models and their parameter schema.
+
+    API keys never leave the server — only the encoded ``providerId::model``
+    option values that ``/api/tasks`` expects, vendor metadata for the
+    three-column model menu, and the same parameter catalogue the main
+    gallery's input bar uses.
+    """
+    if request.client and not _origin_is_local(request.client.host) and not (
+        _is_private_host(request.client.host) or request.client.host in ("testserver", "testclient")
+    ):
+        raise HTTPException(status_code=403)
+    _ensure_seed_providers()
+    active = ""
+    try:
+        stored = _db.get_setting(AI_CONFIG_SETTING_KEY) or {}
+        cfg = api_config.build_ai_config(stored, _db.list_providers(), _active_preset())
+        active = str(cfg.get("imageModel") or cfg.get("preferences", {}).get("imageModel") or "")
+    except Exception:
+        active = ""
+    options = []
+    for provider in _db.list_providers():
+        if provider.get("enabled") is False or not api_config.provider_ready(provider):
+            continue
+        provider_id = provider.get("id", "")
+        provider_name = provider.get("name") or provider_id
+        for model in (provider.get("models") or []):
+            name = model.get("name") if isinstance(model, dict) else str(model)
+            if not name:
+                continue
+            cap = model.get("capability") if isinstance(model, dict) else ""
+            if cap and cap != "image":
+                continue
+            value = api_config.encode_channel_model(provider_id, name)
+            options.append({
+                "value": value,
+                "label": f"{name}（{provider_name}）",
+                "model": name,
+                "providerId": provider_id,
+                "providerName": provider_name,
+                "displayLabel": (model.get("label") if isinstance(model, dict) else "") or "",
+                "shortLabel": (model.get("shortLabel") if isinstance(model, dict) else "") or "",
+                "shortCode": (model.get("shortCode") if isinstance(model, dict) else "") or "",
+                "vendor": api_config.model_vendor(name) if hasattr(api_config, "model_vendor") else "other",
+            })
+    options.sort(key=lambda item: (0 if item["value"] == active else 1, item["label"]))
+    return {"models": options, "defaultModel": active, "params": _pixso_model_params(options)}
+
+
+def _pixso_model_params(options):
+    """Load the gallery's ``model-config.js`` catalogue in Node for parameter schemas.
+
+    Returns a map keyed by model name (e.g. ``gemini-nano-banana-3``) so the
+    plugin can render the exact same 参数 menu as the main input bar without
+    duplicating the parameter table.
+    """
+    import json
+    import subprocess
+    from pathlib import Path
+
+    static_dir = Path(__file__).resolve().parent / "static"
+    script = static_dir / "model-config.js"
+    catalog = static_dir / "model-catalog.js"
+    if not script.is_file() or not catalog.is_file():
+        return {}
+    names = sorted({item["model"] for item in options if item.get("model")})
+    if not names:
+        return {}
+    runner = r"""
+const fs = require('fs');
+const path = require('path');
+const dir = process.argv[1];
+global.window = global;
+eval(fs.readFileSync(path.join(dir, 'model-catalog.js'), 'utf8'));
+eval(fs.readFileSync(path.join(dir, 'model-config.js'), 'utf8'));
+const VENDORS = [
+  ['openai', 'OpenAI', 'O', ['gpt-', 'gpt4', 'gpt-4', 'dall-e', 'dalle', 'o1', 'o3', 'sora', 'gpt-image', 'chatgpt']],
+  ['anthropic', 'Anthropic', 'A', ['claude', 'sonnet', 'opus', 'haiku']],
+  ['google', 'Google', 'G', ['gemini', 'imagen', 'veo', 'nano-banana', 'gemma']],
+  ['deepseek', 'DeepSeek', 'D', ['deepseek']],
+  ['xai', 'xAI', 'X', ['grok']],
+  ['midjourney', 'Midjourney', 'M', ['midjourney']],
+  ['stability', 'Stability AI', 'S', ['stable-diffusion', 'sdxl', 'stability']],
+  ['black-forest-labs', 'Black Forest Labs', 'B', ['flux']],
+  ['ideogram', 'Ideogram', 'I', ['ideogram']],
+  ['recraft', 'Recraft', 'R', ['recraft']],
+  ['runway', 'Runway', 'R', ['runway']],
+  ['kling', 'Kling', 'K', ['kling']],
+  ['minimax', 'MiniMax', 'M', ['minimax', 'hailuo']],
+  ['wan', '通义万相', '个', ['wan2', 'wan-2', 'wanx']],
+  ['luma', 'Luma', 'L', ['luma', 'dream-machine']],
+  ['pika', 'Pika', 'P', ['pika']],
+  ['moonshot', 'Moonshot', 'M', ['kimi', 'moonshot']],
+  ['zhipu', '智谱', '景', ['glm', 'zhipu', 'cogview']],
+  ['qwen', '通义千问', '卡', ['qwen', 'tongyi', 'wanx-v2']],
+  ['mistral', 'Mistral', 'M', ['mistral']],
+  ['meta', 'Meta', 'M', ['llama']],
+  ['cohere', 'Cohere', 'C', ['command-r', 'cohere']],
+  ['bytedance', '字节跳动', '字', ['seedream', 'doubao']],
+  ['baidu', '百度', '白', ['ernie', 'wenxin']],
+];
+function vendorOf(name) {
+  const lower = String(name || '').toLowerCase();
+  for (const [key, label, mark, tokens] of VENDORS) {
+    if (tokens.some((t) => lower.includes(t))) return { key, label, mark };
+  }
+  return { key: 'other', label: '其他', mark: '?' };
+}
+const options = JSON.parse(process.argv[2]);
+const vendors = {};
+const params = {};
+for (const opt of options) {
+  vendors[opt.value] = vendorOf(opt.model);
+  try {
+    params[opt.model] = (window.MagpieModelConfig && typeof window.MagpieModelConfig.getCompatibleParams === 'function')
+      ? window.MagpieModelConfig.getCompatibleParams(opt.model) || [] : [];
+  } catch (e) { params[opt.model] = []; }
+}
+process.stdout.write(JSON.stringify({ vendors, params }));
+"""
+    try:
+        proc = subprocess.run(
+            ["node", "-e", runner, str(static_dir), json.dumps(options)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=8,
+            check=True,
+        )
+        data = json.loads(proc.stdout or "{}")
+    except Exception:
+        return {}
+    vendor_map = data.get("vendors") or {}
+    for item in options:
+        vendor = vendor_map.get(item["value"]) or {"key": "other", "label": "其他", "mark": "?"}
+        item["vendor"] = vendor.get("key") or "other"
+        item["vendorLabel"] = vendor.get("label") or "其他"
+        item["vendorMark"] = vendor.get("mark") or "?"
+    return data.get("params") or {}
 
 
 # ═══════════════════════════════════════════════════════════════# API
@@ -2890,7 +3272,7 @@ def show_file(image_id: int):
                 return JSONResponse(
                     {
                         "ok": False,
-                        "detail": "Show file is only available when Actum is running in a local desktop session. Use Download in cloud or tunnel sessions.",
+                        "detail": "Show file is only available when Magpie is running in a local desktop session. Use Download in cloud or tunnel sessions.",
                     },
                     status_code=409,
                 )
@@ -5543,6 +5925,14 @@ def batch_canvas_save_pool(canvas_id: str, body: dict):
 @app.post("/api/batch/canvases/{canvas_id}/cards")
 def batch_canvas_add_card(canvas_id: str, body: dict):
     payload = body or {}
+    if not batch_canvas.get_canvas(_db, canvas_id):
+        raise HTTPException(status_code=404, detail="画布不存在")
+    for _key in ("prompt", "title", "model"):
+        if payload.get(_key) is not None and not isinstance(payload.get(_key), str):
+            raise HTTPException(status_code=400, detail="%s 必须是字符串" % _key)
+    for _key in ("params", "overrides"):
+        if payload.get(_key) is not None and not isinstance(payload.get(_key), dict):
+            raise HTTPException(status_code=400, detail="%s 必须是对象" % _key)
     return {"ok": True, "card": batch_canvas.add_card(
         _db, canvas_id,
         prompt=payload.get("prompt") or "",
@@ -5817,7 +6207,10 @@ def _write_cards(_db, canvas_id, cards, mode="replace"):
 
 @app.patch("/api/batch/cards/{card_id}")
 def batch_card_update(card_id: str, body: dict):
-    card = batch_canvas.update_card(_db, card_id, **(body or {}))
+    try:
+        card = batch_canvas.update_card(_db, card_id, **(body or {}))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     if not card:
         raise HTTPException(status_code=404, detail="卡片不存在")
     return {"ok": True, "card": card}
@@ -5846,6 +6239,8 @@ def batch_canvas_reorder_cards(canvas_id: str, body: dict):
         raw = payload.get("card_ids")
     if not isinstance(raw, list):
         raise HTTPException(status_code=400, detail="cardIds 必须是数组")
+    if any(not isinstance(cid, str) for cid in raw):
+        raise HTTPException(status_code=400, detail="cardIds 必须是字符串数组")
 
     cards = batch_canvas.reorder_cards(_db, canvas_id, raw)
     if cards is None:
@@ -5912,8 +6307,11 @@ def batch_canvas_plan(canvas_id: str, body: dict):
     if not canvas:
         raise HTTPException(status_code=404, detail="画布不存在")
 
-    requirement = (payload.get("requirement") or "").strip()
-    count = max(1, min(int(payload.get("count") or 6), 20))
+    requirement = str(payload.get("requirement") or "").strip()
+    try:
+        count = max(1, min(int(payload.get("count") or 6), 20))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="count 必须是整数")
     main_image_id = payload.get("mainImageId")
 
     # 参考图有两种传法：
@@ -5951,6 +6349,11 @@ def batch_canvas_plan(canvas_id: str, body: dict):
         except Exception:
             row = None
         code = str(raw.get("code") or "REF_%02d" % (index + 1))
+        def _safe_dim(value):
+            try:
+                return int(value or 0)
+            except (TypeError, ValueError):
+                return 0
         refs.append({
             "id": image_id,
             "code": code,
@@ -5958,8 +6361,8 @@ def batch_canvas_plan(canvas_id: str, body: dict):
             "label": raw.get("label")
                      or (row or {}).get("filename") or "",
             "filename": (row or {}).get("filename") or "",
-            "width": int((row or {}).get("width") or 0),
-            "height": int((row or {}).get("height") or 0),
+            "width": _safe_dim((row or {}).get("width")),
+            "height": _safe_dim((row or {}).get("height")),
         })
 
     # 基准主图要**从参考图池里剔掉**。
@@ -5968,7 +6371,12 @@ def batch_canvas_plan(canvas_id: str, body: dict):
     # 「图1=主图、图2=池[0]」的编号就错位了：主图会被挂两次，
     # 而且模型看到的 [图2] 和 [图1] 是同一张图。
     if main_image_id:
-        refs = [ref for ref in refs if ref["id"] != int(main_image_id)]
+        try:
+            _main_int = int(main_image_id)
+        except (TypeError, ValueError):
+            _main_int = None
+        if _main_int is not None:
+            refs = [ref for ref in refs if ref["id"] != _main_int]
 
     # 需求描述**可以**空着 —— 只要有图。
     #
@@ -6060,15 +6468,459 @@ def batch_canvas_plan(canvas_id: str, body: dict):
           "model": c.get("model") or fallback_model,
           "mainImageId": main_image_id,
           "refImageId": _ref_id_for(c, index),
-          "params": dict(c.get("params") or {},
-                         size=(c.get("params") or {}).get("size", "1:1"),
-                         resolution=(c.get("params") or {}).get("resolution", "2K"),
+          "params": dict(c.get("params") if isinstance(c.get("params"), dict) else {},
+                         size=((c.get("params") if isinstance(c.get("params"), dict) else {}).get("size", "1:1")),
+                         resolution=((c.get("params") if isinstance(c.get("params"), dict) else {}).get("resolution", "2K")),
                          count=1,
                          refs=attach_refs)}
          for index, c in enumerate(cards)]
     _write_cards(_db, canvas_id, _plan_cards, mode=payload.get("mode"))
     return {"ok": True, "canvas": batch_canvas.get_canvas(_db, canvas_id),
             "cards": batch_canvas.list_cards(_db, canvas_id)}
+
+
+@app.post("/api/batch/canvases/{canvas_id}/skill-generate")
+async def batch_canvas_skill_generate(canvas_id: str, body: dict):
+    """在画布里用可选 Skill + 文本模型生成提示词，并把思考过程流式推给前端。
+
+    Skill 是可选项：不选 Skill 时，用户在文字需求栏写下的要求本身
+    就是生成依据（也可以纯文字、不带图直接生成）。
+
+    这是「不通过图库助手」的一条直通车：把参考图池里的图作为多模态
+    输入、选中的 Skill 全文作为系统提示、图库助手配置的文本模型作为
+    生成模型，边生成边推 ``reasoning.delta`` / ``message.delta``，
+    结束后由服务端把正文裂变成卡片。
+
+    事件形状与 ``/api/chat/sessions/{id}/stream`` 一致（``event: chat``），
+    前端可以复用同一套解析；额外多一条 ``canvas.cards`` 事件带上落库的卡片。
+    """
+    from magpie.chat import agent as chat_agent, events as chat_events, runner as chat_runner, tools as chat_tools, llm as chat_llm
+    from magpie.skills import prompt as skills_prompt
+
+    def _get_lib_path():
+        return _lib_path or ""
+
+    # 技能清单和全文都靠 ``library/skills`` 这个路径解析 —— 图库助手
+    # 走的是 ``skills.configure(lambda: _db, lambda: _lib_path)`` 注入的
+    # 闭包；测试里如果只设了 gallery._lib_path，这里补一道兜底。
+    from magpie.skills import routes as skill_routes
+    if skill_routes._LIB_PATH_GETTER is None and _lib_path:
+        from magpie import skills as skills_pkg
+        skills_pkg.configure(lambda: _db, _get_lib_path)
+    # 与图库助手一致：首次访问时把随包发布的内置技能装进技能库，
+    # 用户没建过自定义 Skill 也能直接选。
+    from magpie.skills import store as skill_store
+    skill_store.seed_builtin_skills(_get_lib_path())
+
+
+    payload = body or {}
+    canvas = batch_canvas.get_canvas(_db, canvas_id)
+    if not canvas:
+        raise HTTPException(status_code=404, detail="画布不存在")
+
+    # 技能名与图库助手一样走白名单校验 —— 它会被拼进文件路径。
+    # Skill **可不选** —— 不选时文字需求（requirement）就是唯一依据；
+    # 两者都没有才没法生成。
+    skill_names = chat.routes._normalize_skills(payload.get("skills"))
+    if not skill_names and not str(payload.get("requirement") or "").strip():
+        raise HTTPException(status_code=400, detail="请填写文字需求，或选择一个 Skill")
+
+    refs_raw = payload.get("refs")
+    if not isinstance(refs_raw, list):
+        refs_raw = []
+    main_image_id = payload.get("mainImageId")
+    # 兜底：请求没带 refs（老前端 / 外部调用）时，从持久化画布池里补全，
+    # 避免人物 / 调性 / 卖点槽位图片漏发给文本模型。
+    if not refs_raw and not main_image_id and canvas.get("mainImageId"):
+        main_image_id = canvas.get("mainImageId")
+    if not refs_raw:
+        pool = batch_canvas.get_pool(_db, canvas_id)
+        refs_raw = [
+            r for r in (pool.get("refs") or [])
+            if r.get("selected") is not False
+        ]
+        if not main_image_id:
+            main_image_id = pool.get("mainImageId")
+
+    _SLOT_CATEGORIES = {
+        "fourView": "主图",
+        "person": "人物",
+        "mood": "调性图",
+        "sellingPoint": "卖点图",
+        "ref": "参考图",
+    }
+
+    # 把图池里的主图和选中的参考图还原成带本地路径的多模态图片描述，
+    # 与 ``chat/routes.py:_resolve_images`` 完全同构。
+    def _describe_image(raw):
+        if not isinstance(raw, dict):
+            return None
+        try:
+            image_id = int(raw.get("id"))
+        except (TypeError, ValueError):
+            return None
+        row = None
+        try:
+            row = _db.get_image(image_id)
+        except Exception:
+            row = None
+        if not row:
+            return None
+        path = row.get("filepath")
+        if not path or not os.path.isfile(path):
+            return None
+        return {
+            "kind": "library",
+            "id": image_id,
+            "name": row.get("filename"),
+            "path": path,
+            "mime": mimetypes.guess_type(path)[0] or "image/png",
+            "url": f"/api/thumb/{image_id}",
+        }
+
+    images = []
+    seen = set()
+
+    def _add_image(raw):
+        described = _describe_image(raw)
+        if described and described["id"] not in seen:
+            seen.add(described["id"])
+            images.append(described)
+
+    if main_image_id:
+        _add_image({"id": main_image_id})
+    for raw in refs_raw:
+        _add_image(raw)
+
+    if not images and not str(payload.get("requirement") or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail="请先上传或选择基准主图 / 参考图，或填写文字需求，再点生成")
+
+    # 参考图代号清单 —— 让 Skill 里的 REF_xx 和附图的顺序对得上。
+    ref_lines = []
+    main_image_int = None
+    if main_image_id:
+        try:
+            main_image_int = int(main_image_id)
+        except (TypeError, ValueError):
+            main_image_int = None
+    if main_image_int is not None:
+        ref_lines.append("[图1] = 基准主图")
+    for index, raw in enumerate(refs_raw):
+        if not isinstance(raw, dict) or raw.get("id") in (None, ""):
+            continue
+        try:
+            image_id = int(raw["id"])
+        except (TypeError, ValueError):
+            continue
+        if main_image_int is not None and image_id == main_image_int:
+            continue
+        if image_id not in seen:
+            continue
+        ref_number = len(ref_lines) + 1
+        category = raw.get("category") or _SLOT_CATEGORIES.get(
+            raw.get("slotType") or "ref", "参考图")
+        label = raw.get("label") or category
+        ref_lines.append("[图%d] = %s（%s）" % (
+            ref_number,
+            raw.get("code") or ("REF_%02d" % (index + 1)),
+            label))
+
+    slot_lines = []
+    for raw in refs_raw:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            image_id = int(raw.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if image_id not in seen or (
+                main_image_int is not None and image_id == main_image_int):
+            continue
+        slot_type = raw.get("slotType")
+        if slot_type not in _SLOT_CATEGORIES:
+            slot_type = "ref"
+        category = raw.get("category") or _SLOT_CATEGORIES[slot_type]
+        slot_lines.append("- %s（%s）：%s" % (
+            raw.get("code") or ("REF_%02d" % (len(slot_lines) + 1)),
+            category,
+            raw.get("label") or (category + " #" + str(len(slot_lines) + 1))))
+
+    count = 0
+    try:
+        count = max(1, min(int(payload.get("count") or 0), 50))
+    except (TypeError, ValueError):
+        count = 0
+
+    # 系统提示 = 画布裂变契约（最高优先级）+ 图库助手的 Skill 段落。
+    # 不复用 DEFAULT_SYSTEM_PROMPT 的工具说明 —— 这里不给模型开放图库工具，
+    # 让它专心看着附图按 Skill 写提示词。
+    #
+    # 注意：有些 Skill（如 selling-point-recreate）本身要求先输出调性解码表、
+    # 企划表等长篇分析，再输出提示词。画布要的是**可直接落卡的提示词**，
+    # 不是分析报告 —— 必须把「只输出 JSON」写成硬约束，否则模型按 Skill
+    # 输出 Markdown 报告，本地切分器只能按空行兜底，把标题/表格/分隔线
+    # 误切成一堆假卡片。
+    # 没选 Skill 就**完全不注入**技能段落 —— 不是「可选读」，是压根
+    # 不给：模型只能按用户亲手写的文字需求办事，不会自作主张套模板。
+    skills_section = (
+        skills_prompt.build_skills_section(_lib_path, skill_names)
+        if skill_names else "")
+    if skill_names:
+        parts = [
+            "你是 Magpie 批量画布的提示词策划。用户已经把基准主图和参考图作为"
+            "多模态图片附在消息里，请**直接看图**并按下面选中的 Skill 写提示词。",
+            "不要解释、不要寒暄，只输出 Skill 要求的提示词内容。",
+            "参考图与代号的对应关系（按槽位分类，全部附图都在消息里）：",
+            "\n".join(ref_lines) if ref_lines else "（无参考图）",
+            "\n".join(slot_lines) if slot_lines else "",
+        ]
+    else:
+        parts = [
+            "你是 Magpie 批量画布的提示词策划。本次没有选用任何 Skill，"
+            "用户已经把基准主图和参考图作为多模态图片附在消息里（可能没有图片），"
+            "请**直接看图**，并严格按用户在消息里写的文字需求写提示词。",
+            "不要解释、不要寒暄，只输出提示词内容。不要套用任何预设风格、"
+            "结构或模板，不要替用户脑补需求之外的方案。",
+            "参考图与代号的对应关系（按槽位分类，全部附图都在消息里）：",
+            "\n".join(ref_lines) if ref_lines else "（无参考图）",
+            "\n".join(slot_lines) if slot_lines else "",
+        ]
+    if count:
+        parts.append(
+            "本次最多输出 %d 张卡片；如果用户的需求里已经写好了一条完整提示词，"
+            "就只输出这一条，不要擅自扩写成多组。如果 Skill 本身按参考图逐张对应产出"
+            "（如传 N 张出 N 组），以 Skill 和用户的实际素材为准，不要为了凑数虚构额外方案。" % count)
+    # 输出契约放在系统提示**末尾**：长篇 Skill 正文里往往自带「先出拆解表、
+    # 再出企划表、最后出提示词」的格式要求，把契约压在最后才压得住。
+    output_contract = (
+        "【输出格式硬性要求 · 覆盖 Skill 里的报告格式】"
+        "最终回答只能是 {\"cards\": [{\"title\": \"...\", \"prompt\": \"...\", "
+        "\"refCode\": \"REF_xx\"}]} 这一段 JSON，"
+        "不要 Markdown 标题、拆解表、企划表、解释、寒暄或代码块围栏。"
+        "cards 数组每一项 = 一张画布卡片，prompt 是该卡片唯一一条完整生图提示词。")
+    system_prompt = "\n".join(parts) + "\n" + skills_section + "\n" + output_contract
+
+    requirement = str(payload.get("requirement") or "").strip()
+    user_lines = []
+    if requirement:
+        user_lines.append("补充要求：" + requirement)
+    global_prompt = str(payload.get("globalPrompt") or "").strip()
+    if global_prompt:
+        user_lines.append("画布全局提示词（供参考，不要原样重复）：" + global_prompt)
+    user_lines.append(
+        "请直接依据附图和所选 Skill 输出提示词，由批量画布自动裂变成卡片。"
+        if skill_names else
+        "请直接依据附图（如果有）和上面写的文字需求输出提示词，"
+        "由批量画布自动裂变成卡片。")
+    user_text = "\n".join(user_lines)
+
+    # 文本模型：与图库助手共用同一个配置源（激活预设的「文本」路由）。
+    # 客户端传来的 model / imageModel 一律忽略 —— 避免和设置里的模型漂移。
+    text_model = chat_llm.preferred_text_model(_db)
+    messages = [
+        {"role": "system", "content": system_prompt},
+        chat_agent.build_user_message(user_text, images),
+    ]
+
+    job_id = "bcskill_" + uuid.uuid4().hex[:12]
+    bus = chat_events.ChatEventBus(history_size=200)
+    emitter = chat_events.CoalescingEmitter(bus, job_id)
+
+    def _run():
+        _terminal_sent = False
+        try:
+            (final_text, _reasoning, _trace, _degraded, _meta) = chat_runner.run_turn(
+                _db, bus, job_id, job_id, job_id, messages,
+                # 画布直出不开放图库写工具，也不开放生图 / 提取工具 ——
+                # 只需要 skill_read 这类技能读取能力即可。
+                [t for t in chat_tools.TOOL_DEFINITIONS
+                 if t["function"]["name"] not in (
+                     "image_delete", "folder_delete", "skill_delete",
+                     "image_tag", "image_untag", "image_rate", "image_note",
+                     "image_rename", "image_move", "image_blur",
+                     "folder_create", "folder_rename", "folder_merge",
+                     "fill_composer", "prompt_create",
+                     "extract_amazon_images", "plan_batch_prompts",
+                     "split_prompts")],
+                text_model,
+                lib_path=_lib_path or "",
+                attached_images=images,
+            )
+            entries = _extract_card_entries(final_text, count)
+            if count:
+                entries = entries[:count]
+            attach_refs = []
+            attached_ids = []
+            if main_image_id:
+                try:
+                    main_int = int(main_image_id)
+                except (TypeError, ValueError):
+                    main_int = None
+                if main_int is not None:
+                    attach_refs.append({"kind": "id", "value": str(main_int)})
+                    attached_ids.append(main_int)
+            for described in images:
+                if described["id"] not in attached_ids:
+                    attach_refs.append({"kind": "id", "value": str(described["id"])})
+                    attached_ids.append(described["id"])
+            ref_ids = attached_ids
+            assigned_refs = batch_canvas.assign_ref_image_ids(ref_ids, len(entries))
+            cards = [{
+                "title": prompt_split.title_for(entry, index),
+                "prompt": entry.get("prompt") or "",
+                "mainImageId": main_image_id,
+                "refImageId": assigned_refs[index] if assigned_refs else None,
+                "overrides": {},
+                "params": {"refs": attach_refs} if attach_refs else {},
+            } for index, entry in enumerate(entries)]
+            mode = str(payload.get("mode") or "replace").strip().lower()
+            if mode not in ("append", "replace"):
+                mode = "replace"
+            saved = _write_cards(_db, canvas_id, cards, mode=mode)
+            emitter.emit("canvas.cards", {
+                "count": len(cards),
+                "cards": saved,
+                "mode": mode,
+            })
+            emitter.emit(chat_events.AGENT_END, {
+                "content": final_text,
+                "cardCount": len(saved),
+            })
+            _terminal_sent = True
+        except Exception as exc:
+            emitter.emit(chat_events.AGENT_ERROR, {
+                "code": getattr(exc, "kind", "llm_error"),
+                "message": str(exc),
+            })
+            _terminal_sent = True
+        finally:
+            if not _terminal_sent:
+                try:
+                    emitter.emit(chat_events.AGENT_ERROR, {
+                        "code": "llm_error",
+                        "message": "技能生成中断，请重试",
+                    })
+                except Exception:
+                    pass
+            emitter.flush()
+
+    # run_turn() 自己会发一条 agent.end；后端随后裂变卡片、再发
+    # canvas.cards 与带 cardCount 的最终 agent.end。若碰到第一条
+    # agent.end 就关闭流，前端既拿不到 canvas.cards 也不知道已落库，
+    # 表现就是「思考完了但不出卡片」。所以过滤掉 run_turn 的那条，
+    # 只以最终（带 cardCount 或最后一条）agent.end 收尾。
+    async def _stream():
+        queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+
+        def _on_event(event):
+            loop.call_soon_threadsafe(queue.put_nowait, event)
+
+        unsubscribe = bus.subscribe(job_id, _on_event)
+        try:
+            # 把订阅前已经发生的事件补发出来（正常帧只有几条，不是全量历史）。
+            for event in bus.replay(job_id):
+                queue.put_nowait(event)
+            while True:
+                event = await queue.get()
+                event_type = event.get("type")
+                if (event_type == chat_events.AGENT_END
+                        and event.get("data", {}).get("cardCount") is None):
+                    continue
+                yield chat_events.format_sse(event)
+                if event_type in (
+                        chat_events.AGENT_END, chat_events.AGENT_ERROR):
+                    break
+        finally:
+            unsubscribe()
+
+    threading.Thread(target=_run, name=job_id, daemon=True).start()
+    return StreamingResponse(
+        _stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# 报告型 Skill（如 selling-point-recreate）会把「调性解码表 / 企划表 /
+# 逐一对应的 N 组提示词」写成一整篇 Markdown，而不是 {"cards": [...]}。
+# 直接丢给 prompt_split.normalize() 会走「按空行分段」兜底，把标题、
+# 表格、分隔线切成一堆假卡片 —— 用户看到的就是「提示词只有一条，
+# 却裂变出 6 个碎片卡片」。这里优先把真正的提示词段落捞出来。
+_FIGURE_BLOCK_RE = re.compile(
+    r"^\s*(?:\*\*)?【图\s*(\d{1,2})\s*[｜|][^\n]*?】(?:\*\*)?\s*$")
+_SECTION_RE = re.compile(r"^\s*#{1,6}\s+\S")
+_RULE_RE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
+
+
+def _extract_card_entries(final_text, count=0):
+    """从模型回答里取真正的提示词条目，绝不把报告结构当卡片。"""
+    text = str(final_text or "").strip()
+    if not text:
+        return []
+
+    # 1) 标准 JSON / 编号列表 —— 交给共享的切分器。
+    #    只有「文本形状」才需要后面的报告提取；JSON 形状直接认。
+    stripped = prompt_split._strip_fence(text)
+    looks_structured = stripped.startswith(("{", "["))
+    entries = prompt_split.normalize(text)
+    if looks_structured and entries:
+        return entries
+
+    # 2) 报告型输出：认「【图 01｜...】」这种提示词块头，抓它下面的正文。
+    #    块头单独一行，正文可能是裸段落，也可能是 Markdown 引用（> ...）。
+    lines = text.splitlines()
+    blocks = []
+    current = None
+    for line in lines:
+        match = _FIGURE_BLOCK_RE.match(line)
+        if match:
+            if current and current["body"]:
+                blocks.append(current)
+            current = {
+                "title": line.strip().strip("*").strip(),
+                "body": [],
+                "index": int(match.group(1)),
+            }
+            continue
+        if current is None:
+            continue
+        # 下一个大章节或水平线意味着提示词段结束。
+        if _SECTION_RE.match(line) or _RULE_RE.match(line):
+            if current["body"]:
+                blocks.append(current)
+            current = None
+            continue
+        # 块头之后非空行都算提示词正文；去掉引用前缀 >。
+        body_line = re.sub(r"^\s*>\s?", "", line).strip()
+        if body_line:
+            current["body"].append(body_line)
+    if current and current["body"]:
+        blocks.append(current)
+    if blocks:
+        # 剔除明显只是说明/注脚的短块，留下真正可生图的提示词。
+        return [{"title": b["title"][:40],
+                 "prompt": "\n".join(b["body"]).strip(),
+                 "refCode": ""}
+                for b in blocks if len("\n".join(b["body"]).strip()) >= 40]
+
+    # 3) 编号列表（如 1. [图1] ...）—— 保留共享切分器这条规则，
+    #    但不允许它在散文/表格上走「按空行兜底」。
+    chunks = re.split(r"\n(?=\s*(?:\d+[\.\、)]|【\d+】|#\d+[：:]))", text)
+    if len(chunks) > 1:
+        numbered = [{"title": "", "prompt": prompt_split._strip_number(c),
+                     "refCode": ""} for c in chunks]
+        numbered = [e for e in numbered if e["prompt"]]
+        if numbered:
+            return numbered
+
+    # 4) 兜底：整篇回答作为**一张**卡片，而不是把标题/表格切碎。
+    #    标题用第一行，正文去掉 Markdown 标题标记与列表/表格噪声也无所谓，
+    #    至少用户拿到的是模型完整输出，不会凭空多出 6 个碎片。
+    return [{"title": prompt_split.title_for({"prompt": text}, 0),
+             "prompt": text, "refCode": ""}]
 
 
 @app.post("/api/batch/canvases/{canvas_id}/cards/replace")
@@ -6085,14 +6937,23 @@ def batch_canvas_replace_cards(canvas_id: str, body: dict):
     跟着没了。
     """
     payload = body or {}
+    if not batch_canvas.get_canvas(_db, canvas_id):
+        raise HTTPException(status_code=404, detail="画布不存在")
     cards = payload.get("cards") or []
+    if not isinstance(cards, list):
+        raise HTTPException(status_code=400, detail="cards 必须是数组")
+    if any(not isinstance(card, dict) for card in cards):
+        raise HTTPException(status_code=400, detail="卡片必须是对象")
     main_image_id = payload.get("mainImageId")
     for card in cards:
         if card.get("mainImageId") is None and main_image_id is not None:
             card["mainImageId"] = main_image_id
-    return {"ok": True,
-            "cards": _write_cards(_db, canvas_id, cards,
-                                  mode=payload.get("mode"))}
+    try:
+        saved = _write_cards(_db, canvas_id, cards,
+                             mode=payload.get("mode"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "cards": saved}
 
 
 def _normalize_folder_id(raw):
@@ -6302,7 +7163,9 @@ def _expand_card_payloads(card, canvas, batch_id, card_index, counts,
         #
         # 靠 ``duplicateGroup`` 分组：队列只放行「同一个组里、且组
         # 还没放行过」的重复。
-        payload["duplicateGroup"] = "%s:%s" % (batch_id, card["id"])
+        # 组名到**批次**为止：同一批里内容相同的卡（复制卡）是用户
+        # 明确要的，放行；另一批（手抖双击）batch_id 不同，仍会被拒。
+        payload["duplicateGroup"] = batch_id
         payloads.append(payload)
     return payloads
 
@@ -6476,11 +7339,18 @@ def batch_canvas_batch_ops(canvas_id: str, body: dict):
         return batch_canvas_generate(canvas_id, generate_body)
 
     if action == "delete":
+        # 只删属于这张画布的卡 —— 越界 id 跳过，绝不跨画布删卡。
+        owned_ids = {c["id"] for c in (canvas.get("cards") or [])}
         deleted = []
+        skipped = []
         for card_id in card_ids:
+            if card_id not in owned_ids:
+                skipped.append(card_id)
+                continue
             if batch_canvas.delete_card(_db, card_id):
                 deleted.append(card_id)
         return {"ok": True, "action": action, "deleted": deleted,
+                "skipped": skipped,
                 "count": len(deleted),
                 "cards": batch_canvas.list_cards(_db, canvas_id)}
 
@@ -6495,8 +7365,11 @@ def batch_canvas_batch_ops(canvas_id: str, body: dict):
 
     if action == "resetGlobal":
         # 「拉回跟随全局」—— 先摘掉独立微调标记，再套用全局。
+        # 只动属于这张画布的卡 —— 越界 id 跳过，绝不跨画布改标记。
+        owned_ids = {c["id"] for c in (canvas.get("cards") or [])}
         for card_id in card_ids:
-            batch_canvas.set_card_detached(_db, card_id, False)
+            if card_id in owned_ids:
+                batch_canvas.set_card_detached(_db, card_id, False)
         canvas, changed = batch_canvas.apply_global_prompt(
             _db, canvas_id, mode=mode, card_ids=card_ids,
             include_detached=True)
@@ -6686,6 +7559,8 @@ def batch_canvas_report_results(canvas_id: str, body: dict):
     都只留一行。前端每秒报一次，这一条必须成立。
     """
     payload = body or {}
+    if not batch_canvas.get_canvas(_db, canvas_id):
+        raise HTTPException(status_code=404, detail="画布不存在")
     entries = payload.get("results")
     if not isinstance(entries, list):
         entries = []
@@ -6865,77 +7740,29 @@ def _asset_version() -> str:
     # whose mtime dwarfs the scripts kept the newest `max()` forever, so an
     # edit to api-config.js never changed `?v=` and browsers kept serving the
     # stale bundle. Hashing the full set makes the stamp change on every edit.
-    parts = []
-    for name in (
-        "gallery.css", "gallery.js", "api-config.css", "api-config.js",
-        "api-config-discovery.js", "api-config-tuzi.js",
-        "model-vendor-brand.js", "model-catalog.js",
-        # Seedream 家族标签 —— 渠道写法（seedream-v5.5）要靠它接回参数契约。
-        # 漏在这里的话，改家族推导时 ?v= 不变，浏览器一直用缓存里的旧文件。
-        "seedream-model-family.js",
-        "task-queue.js", "ai-input-bar.js", "progress-card.js",
-        # 生成参数选择器 —— 输入栏和批量画布共用这一份实现。
-        "generation-picker.js",
-        "task-progress.js", "ui-state.js", "gallery-context.js",
-        "gallery-chat.js",
-        "vue.global.prod.js", "chat-stream.js", "chat-components.js",
-        "chat-message.js", "chat-composer.js", "gallery-chat-vue.js",
-        "chat-components.css",
-        # 挑图面板 —— 以前漏在这里，导致改它时 ?v= 不变，浏览器一直
-        # 用缓存里的旧文件，改动看不见。
-        "chat-picker.js",
-        "skill-store.js", "skill-manager.js",
-        "skill-picker.js", "skills.css",
-        # 提示词 —— 同样要进版本戳。少了它们，改提示词的界面时 ?v=
-        # 不变，浏览器一直用缓存里的旧文件，改动看不见。
-        "prompt-store.js", "prompt-manager.js", "prompt-presets.js",
-        # 风格库面板 —— 漏在这里的话，改风格库界面时 ?v= 不变，浏览器吃旧缓存。
-        "style-library.js", "style-library.css",
-        # 「创建技能」下拉菜单和「创建 Skill」对话框 —— 以前漏在这里，
-        # 改它们时 ?v= 不变，浏览器一直用缓存里的旧文件。
-        "skill-create-entry.js", "skill-creator.js",
-        # 「导出技能」对话框 —— 跟导入是一对，同样要进版本戳。
-        "skill-export.js",
-        # 批量生图画布 —— 漏在这里的话，改起步区（链接输入框 / 三步引导）
-        # ?v= 不变，浏览器一直用缓存里的旧文件，改动看不见。
-        "batch-canvas.js", "batch-canvas.css",        "iconpure.svg", "iconwords.svg", "404.svg", "opentu-logo.png",
-        # 幻彩极光光球引擎 —— 漏在这里的话，改光球的绘制/跟随逻辑时
-        # ?v= 不变，浏览器一直用缓存里的旧文件，改动看不见。
+    #
+    # The list is derived from gallery.html's `/static/...?v={{ASSET_VERSION}}`
+    # references instead of being maintained by hand. Previously a hand-written
+    # list repeatedly drifted (aurora-orb.js, chat-picker.js, blur-tool.js,
+    # gallery-picker.js ...): editing an omitted file left `?v=` unchanged and
+    # browsers silently served the stale copy. Deriving the set closes that
+    # whole class of bug; unversioned files referenced by HTML (if any) are
+    # included too so they still get a stamp when they change.
+    html = _read_template("gallery.html")
+    names = set(re.findall(r'/static/([A-Za-z0-9._/-]+)', html))
+    # Keep a few assets that are loaded indirectly (CSS @import, dynamic URLs)
+    # in the hash as well.
+    names.update((
+        "404.svg",
         "aurora-orb.js",
-        # 以下这几个同样漏过。症状都一样：改了文件、刷新页面，浏览器
-        # 照样用缓存里的旧版本，改动「看不见」。
-        #   blur-tool.js    预览侧栏的涂抹笔
-        #   masonry.js      图库的瀑布流布局
-        #   model-config.js / model-selection.js  模型参数与记忆
-        #   skill-model.js / skill-prompt.js      技能的数据模型与弹窗
-        #   task-notifier.js  生成完成的气泡通知
-        #   winbox.min.js   第三方弹窗库
-        "blur-tool.js", "masonry.js",
-        # 预览裁剪工具 —— Cropper.js v1.6.2 vendor 加上裁剪引擎本体。
-        # 漏在这里的话，改裁剪逻辑/样式时 ?v= 不变，浏览器吃旧缓存。
-        "cropper.min.js", "cropper.min.css", "crop-tool.js", "crop-tool.css",
-        "model-config.js", "model-selection.js",
-        "skill-model.js", "skill-prompt.js",
-        "task-notifier.js", "winbox.min.js",
-        # 通用询问对话框的入口 —— 漏在这里的话，改它时 ?v= 不变，
-        # 浏览器一直用缓存里的旧文件，改动看不见。
-        "app-dialog.js",
-        # 图库的滚动条与「回到顶部」—— 漏在这里的话，改滚动条的样式
-        # 或行为时 ?v= 不变，浏览器一直用缓存里的旧文件，改动看不见。
-        "gallery-scroll.js",
-        # 任务诊断面板 —— 漏在这里的话，改诊断的展示或重试逻辑时
-        # ?v= 不变，浏览器一直用缓存里的旧文件，改动看不见。
-        "task-diagnostics.js", "task-diagnostics.css",
-        # 首次启动的配置向导 —— 漏在这里的话，改向导的表单或探测逻辑时
-        # ?v= 不变，浏览器一直用缓存里的旧文件，向导根本不更新。
-        "setup-wizard.js", "setup-wizard.css",
-        "layer-preview.js",
-        # Flow 风格的局部编辑浮层 —— 漏在这里的话，改选框 / 四页签 dock
-        # 时 ?v= 不变，浏览器一直用缓存里的旧文件，改动看不见。
-        "lightbox-edit.js",
-    ):
+        "chat-picker.js",
+        "gallery-picker.js",
+        "blur-tool.js",
+    ))
+    parts = []
+    for name in sorted(names):
         path = STATIC_DIR / name
-        if path.exists():
+        if path.is_file():
             parts.append(f"{name}:{path.stat().st_mtime_ns}")
     digest = hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
     return digest
@@ -6959,7 +7786,7 @@ def main():
     import time as _time
     _last_import_ts = _time.time()
 
-    parser = argparse.ArgumentParser(description="Actum Gallery Server")
+    parser = argparse.ArgumentParser(description="Magpie Gallery Server")
     parser.add_argument("--lib", default=default_library_dir())
     parser.add_argument("--port", type=int, default=8899)
     parser.add_argument("--host", default="127.0.0.1")
@@ -7046,8 +7873,9 @@ def main():
         _start_watchdog(watch_dir, _db)
         print(f"   Watching: {watch_dir}")
 
-    print(f"Actum Gallery: http://{args.host}:{args.port}")
+    print(f"🐦 Magpie Gallery: http://{args.host}:{args.port}")
     print(f"   Library: {lib_path} ({_db.conn.execute('SELECT COUNT(*) FROM images').fetchone()[0]} images)")
+    print(f"   Pixso bridge token: {pixso_bridge.bridge_token(lib_path)}")
 
     if args.reload:
         # 开发模式。

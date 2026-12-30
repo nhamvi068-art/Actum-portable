@@ -8,7 +8,9 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 :root {
-    /* ACTUM-style neutral palette */
+    /* ACTUM-style neutral palette — the single source of truth for all UI
+       surfaces. Other stylesheets consume these tokens instead of defining
+       their own palette. */
     --bg:            #FFFFFF;
     --surface:       #FFFFFF;
     --island-bg:     #F9F9FB;
@@ -17,6 +19,7 @@
     --seg-track:     #EAEAEF;
     --border:        #E6E6E9;
     --border-soft:   rgba(17, 17, 19, 0.08);
+    --border-strong: #D4D4D8;
     --text:          #111113;
     --ink:           #111113;
     --muted:         #71717A;
@@ -24,8 +27,20 @@
     --faint:         rgba(17, 17, 19, 0.36);
     --accent:        #111113;
     --accent-soft:   rgba(17, 17, 19, 0.06);
+    --accent-warm:   #F59E0B;
+    --accent-warm-dark: #D97706;
+    --accent-warm-soft: rgba(245, 158, 11, 0.1);
     --danger:        #BE1744;
 
+    /* Shell surfaces */
+    --shell-gap:     10px;
+    --col-gap:       0px;
+    --chat-width:    400px;
+    --shell-bg:      #F4F4F6;
+    --shell-card:    #FFFFFF;
+    --shell-panel:   #F9F9FB;
+
+    --radius-sm: 8px;
     --radius-md: 14px;
     --radius-lg: 18px;
     --radius-xl: 22px;
@@ -35,6 +50,16 @@
     --shadow-active: 0 4px 20px -2px rgba(17, 17, 19, 0.06), 0 1px 3px -1px rgba(17, 17, 19, 0.04);
     --shadow-pill:   0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
     --shadow-float:  0 12px 32px -4px rgba(17, 17, 19, 0.14);
+    --shadow-dialog: 0 24px 56px -12px rgba(17, 17, 19, 0.18), 0 8px 20px -8px rgba(17, 17, 19, 0.08);
+
+    --font-sans: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont,
+                 "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+                 sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    /* Shared hover-only scroll affordance */
+    --scroll-thumb: rgba(161, 161, 170, 0.45);
+    --scroll-thumb-hover: rgba(113, 113, 122, 0.7);
 
     /* The workspace island and the assistant column are the same width —
        they are the two halves of one layout, and a narrower workspace
@@ -42,17 +67,17 @@
     --ws-width: 400px;
     --header-h: 100px;
 
+    --canvas-left: calc(var(--ws-width) + var(--col-gap));
+
     color-scheme: light;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
-
 html, body { height: 100%; }
 body {
-    background: var(--bg);
+    background: var(--shell-bg);
     color: var(--text);
-    font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont,
-                 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.45;
     overflow: hidden;
@@ -60,11 +85,10 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 
-/* Clean ACTUM-style scrollbars */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.35); border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(113, 113, 122, 0.6); }
+/* Scrollbars are hidden by default everywhere; a single floating
+   affordance in gallery-scroll.js fades in only while scrolling. */
+* { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { width: 0; height: 0; display: none; }
 
 /* Visibility helper matching the reference `hidden` class */
 .hidden { display: none !important; }
@@ -100,9 +124,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
     overflow: hidden;
     box-shadow: var(--shadow-card);
 }
-.ws-island::-webkit-scrollbar { width: 5px; height: 5px; }
-.ws-island::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.35); border-radius: 9999px; }
-.ws-island::-webkit-scrollbar-thumb:hover { background: rgba(113, 113, 122, 0.6); }
 
 .ws-header {
     display: flex; align-items: flex-start; justify-content: space-between;
@@ -134,7 +155,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ws-icon-btn {
     width: 28px; height: 28px;
     display: grid; place-items: center;
-    border: 0; border-radius: 999px;
+    border: 0; border-radius: var(--radius-pill);
     background: transparent; color: var(--subtle);
     cursor: pointer; font-size: 12px; line-height: 1;
     transition: background .15s, color .15s;
@@ -175,8 +196,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
     flex: 1; min-height: 0; overflow-y: auto;
     padding: 0 14px 12px;
 }
-.ws-body::-webkit-scrollbar { width: 5px; height: 5px; }
-.ws-body::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.35); border-radius: 9999px; }
 
 .ws-panel { display: flex; flex-direction: column; gap: 10px; }
 .ws-panel.hidden { display: none; }
@@ -192,14 +211,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ws-segmented {
     display: inline-flex; align-items: center; gap: 2px;
     padding: 2px;
-    background: rgba(228, 228, 231, 0.7);
-    border-radius: 9px;
+    background: var(--seg-track);
+    border-radius: var(--radius-pill);
     flex-shrink: 0;
 }
 .ws-segmented-btn {
     display: inline-flex; align-items: center; gap: 4px;
-    padding: 3px 7px;
-    border: 0; border-radius: 7px;
+    padding: 3px 8px;
+    border: 0; border-radius: var(--radius-pill);
     background: transparent;
     color: var(--muted);
     font-size: 11px; font-weight: 500;
@@ -417,7 +436,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     font-size: 11px; font-weight: 500; color: var(--subtle);
 }
 .ws-project-group-title + .ws-project-card { margin-top: 0; }
-.ws-project-group-title .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; }
+.ws-project-group-title .font-mono { font-family: var(--font-mono); font-size: 10px; }
 
 /* Master library card ("所有图片") — always pinned above the project folders */
 .ws-master-card .ws-project-name-text { font-weight: 700; }
@@ -561,7 +580,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .ws-project-card:hover .ws-project-actions { display: flex; }
 .ws-project-action {
-    width: 24px; height: 24px; border: 0; border-radius: 999px;
+    width: 24px; height: 24px; border: 0; border-radius: var(--radius-pill);
     background: transparent; color: inherit; cursor: pointer;
     display: grid; place-items: center;
     transition: background .15s, color .15s;
@@ -639,7 +658,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     transform: translateY(-50%);
     width: 18px; height: 18px;
     display: grid; place-items: center;
-    border: 0; border-radius: 999px;
+    border: 0; border-radius: var(--radius-pill);
     background: rgba(17, 17, 19, .08);
     color: var(--muted);
     cursor: pointer;
@@ -755,17 +774,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
     align-items: center;
     gap: 2px;
     padding: 2px;
-    background: rgba(228, 228, 231, 0.7);
-    border-radius: 9px;
+    background: var(--seg-track);
+    border-radius: var(--radius-pill);
     flex-shrink: 0;
 }
 .ws-pt-segment__btn {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 7px;
+    padding: 3px 8px;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--radius-pill);
     background: transparent;
     color: var(--muted);
     font-family: inherit;
@@ -783,10 +802,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .ws-pt-segment__btn:hover { color: var(--ink); }
 .ws-pt-segment__btn.active {
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     font-weight: 600;
-    box-shadow: 0 1px 2px rgba(17, 17, 19, .06);
+    box-shadow: var(--shadow-pill);
 }
 .ws-pt-segment__btn.active span { color: var(--muted); }
 
@@ -854,7 +873,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     font-size: 22px;
     font-weight: 700;
     color: #fff;
-    background: linear-gradient(135deg, #334155, #0f172a);
+    background: linear-gradient(135deg, var(--muted), var(--ink));
 }
 
 .ws-prompt-card__body {
@@ -908,7 +927,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     height: 24px;
     display: grid;
     place-items: center;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     color: inherit;
     cursor: pointer;
     transition: background .15s ease, color .15s ease;
@@ -925,7 +944,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ws-prompt-card__actions .ws-pt-copy {
     width: 24px;
     height: 24px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     color: inherit;
     background: transparent;
     opacity: 1;
@@ -945,7 +964,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     width: 24px;
     height: 24px;
     padding: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: transparent;
     color: inherit;
     opacity: 1;
@@ -1116,7 +1135,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     display: grid;
     place-items: center;
     width: 34px; height: 34px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: #EFEFF3;
     color: #A1A1AA;
 }
@@ -1331,7 +1350,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     padding: 0;
     border: none;
     border-radius: 50%;
-    background: rgba(15, 23, 42, .62);
+    background: rgba(17, 17, 19, .36);
     color: #fff;
     cursor: pointer;
     opacity: 0;
@@ -1399,16 +1418,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tq-panel { display: flex; flex-direction: column; gap: 10px; }
 
 .tq-tabs {
-    display: flex; align-items: center; gap: 4px;
+    display: flex; align-items: center; gap: 2px;
     padding: 3px;
-    background: rgba(236, 236, 239, 0.7);
-    border-radius: 12px;
+    background: var(--seg-track);
+    border-radius: var(--radius-pill);
 }
 .tq-tab {
     flex: 1 1 auto;
     display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-    padding: 5px 6px;
-    border: none; border-radius: 9px;
+    padding: 5px 8px;
+    border: none; border-radius: var(--radius-pill);
     background: transparent; color: var(--muted);
     font-size: 11px; font-weight: 600; cursor: pointer;
     white-space: nowrap;
@@ -1522,8 +1541,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tq-item:hover { background: rgba(255, 255, 255, 0.9); border-color: rgba(228, 228, 231, 0.85); }
 .tq-item--active {
     background: rgba(255, 255, 255, 0.92);
-    border-color: rgba(90, 79, 207, 0.35);
-    box-shadow: 0 0 0 1px rgba(90, 79, 207, 0.08), 0 2px 10px rgba(90, 79, 207, 0.08);
+    border-color: rgba(17, 17, 19, 0.35);
+    box-shadow: 0 0 0 1px rgba(17, 17, 19, 0.08), 0 2px 10px rgba(17, 17, 19, 0.08);
 }
 .tq-item--failed { border-color: rgba(190, 23, 68, 0.22); }
 
@@ -1554,7 +1573,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     z-index: 2;
 }
 .tq-item__preview--clickable:focus-visible {
-    outline: 2px solid var(--accent, #5A4FCF);
+    outline: 2px solid var(--accent, var(--accent));
     outline-offset: 2px;
 }
 /* OpenTu TaskItem.tsx renders a CloseCircleIcon + "生成失败" placeholder. */
@@ -1575,8 +1594,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tq-item__preview--deleted .t-icon { opacity: .72; }
 .tq-item__preview--deleted span { font-size: 8.5px; font-weight: 600; letter-spacing: .01em; }
 .tq-item__preview--pending {
-    background: rgba(90, 79, 207, 0.08);
-    color: #5A4FCF;
+    background: rgba(17, 17, 19, 0.08);
+    color: var(--accent);
     letter-spacing: .02em;
 }
 .tq-item__preview--media {
@@ -1668,23 +1687,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Video and audio tasks use the violet accent (OpenTu
    task-progress-overlay.scss:94-111). */
 .tpo--video {
-    --tpo-accent: #5a4fcf;
+    --tpo-accent: var(--accent);
     background:
-        radial-gradient(circle at 18% 18%, rgba(105, 91, 224, 0.18), transparent 24%),
-        radial-gradient(circle at 72% 74%, rgba(90, 79, 207, 0.1), transparent 32%),
-        linear-gradient(135deg, rgba(250, 249, 255, 0.88), rgba(232, 229, 247, 0.78));
+        radial-gradient(circle at 18% 18%, var(--accent-soft), transparent 24%),
+        radial-gradient(circle at 72% 74%, var(--surface-soft), transparent 32%),
+        linear-gradient(135deg, var(--surface), var(--island-bg));
 }
 .tpo--video .tpo__progress {
-    --tqd-accent-soft: rgba(90, 79, 207, 0.14);
+    --tqd-accent-soft: var(--accent-soft);
 }
 .tpo--video .tpo__pulse {
     background:
-        radial-gradient(circle at 18% 22%, rgba(123, 104, 238, 0.16), transparent 22%),
-        radial-gradient(circle at 72% 70%, rgba(90, 79, 207, 0.14), transparent 34%);
+        radial-gradient(circle at 18% 22%, var(--accent-soft), transparent 22%),
+        radial-gradient(circle at 72% 70%, var(--surface-soft), transparent 34%);
 }
 .tpo--video .tpo__bar-fill {
-    background: linear-gradient(90deg, #5A4FCF, #7B68EE);
-    box-shadow: 0 0 8px rgba(90, 79, 207, 0.5);
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent-soft);
 }
 @keyframes tpo-pulse {
     0%, 100% { opacity: .48; transform: scale(.98); }
@@ -1736,7 +1755,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .tqd__pulse {
     width: 100%; height: 100%;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     border: 2px solid rgba(148, 163, 184, 0.24);
     border-top-color: var(--tqd-accent);
     box-shadow: 0 0 0 5px var(--tqd-accent-soft);
@@ -1759,7 +1778,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     --tqd-accent-soft: rgba(0, 168, 112, 0.16);
 }
 .tqd--danger {
-    --tqd-accent: #dc2626;
+    --tqd-accent: var(--danger);
     --tqd-accent-soft: rgba(220, 38, 38, 0.12);
 }
 .tqd--success {
@@ -1803,7 +1822,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .tq-tag--status { color: #fff; background: var(--muted); }
 .tq-tag--pending { background: #71717A; }
-.tq-tag--processing { background: #5A4FCF; }
+.tq-tag--processing { background: var(--accent); }
 .tq-tag--completed { background: #15803D; }
 .tq-tag--failed { background: #BE1744; }
 .tq-tag--cancelled { background: #A1A1AA; }
@@ -1855,7 +1874,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .tq-item__progress-fill {
     height: 100%;
-    background: #5A4FCF;
+    background: var(--accent);
     border-radius: 9999px;
     transition: width .4s ease;
 }
@@ -1886,7 +1905,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
    ("· 打开预览" / "· 打开链接"). */
 .tq-item__result-link {
     padding: 0; border: none; background: none;
-    color: #5A4FCF; font-size: 10px; font-weight: 600;
+    color: var(--accent); font-size: 10px; font-weight: 600;
     cursor: pointer; text-decoration: underline;
     text-underline-offset: 2px;
 }
@@ -2010,10 +2029,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tq-item__checkbox input { accent-color: var(--ink); margin: 0; cursor: pointer; }
 .tq-item--selected {
     border-color: rgba(17, 17, 19, 0.28);
-    background: rgba(90, 79, 207, 0.06);
+    background: var(--accent-soft);
 }
 .tq-tag--batch {
-    background: rgba(90, 79, 207, 0.12); color: #4B41B0;
+    background: var(--surface-pill); color: var(--ink);
 }
 .tq-item__error-code {
     display: inline-block; margin-left: 5px;
@@ -2040,7 +2059,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     border-radius: 6px;
     background: rgba(17, 17, 19, 0.05);
     color: #4B5563;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 9px; line-height: 1.45;
     white-space: pre-wrap; word-break: break-word;
 }
@@ -2161,7 +2180,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     background: #10B981; flex-shrink: 0;
 }
 .ws-status-label { font-weight: 500; color: #52525B; }
-.ws-status-count { color: var(--subtle); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ws-status-count { color: var(--subtle); font-family: var(--font-mono); }
 .ws-status-btn {
     display: flex; align-items: center; gap: 5px;
     padding: 5px 8px; border: 0; border-radius: 8px;
@@ -2171,7 +2190,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .ws-status-btn:hover { background: var(--accent-soft); color: var(--ink); }
 .ws-shortcut {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 9px; color: var(--subtle);
     background: #fff; border: 1px solid var(--border);
     padding: 1px 4px; border-radius: 4px;
@@ -2243,10 +2262,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
        gutter on the card's right edge read as a stray rail between the
        canvas and the assistant column. The card keeps its own padding, so
        the content does not jump when the bar disappears. */
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+        -ms-overflow-style: none;
 }
-.app-main::-webkit-scrollbar { width: 0; height: 0; display: none; }
 
 /* ── Top header (three rows) ─────────────────────────────────────── */
 .header {
@@ -2297,7 +2314,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     font-size: 12px; color: var(--muted);
     background: var(--surface-soft);
     padding: 2px 8px; border-radius: 9999px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-weight: 600;
     white-space: nowrap;
 }
@@ -2339,9 +2356,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
     text-decoration: none;
 }
 .icon-btn:hover { color: var(--ink); background: var(--surface-soft); }
-.update-btn { color: #e54d2e; background: rgba(229, 77, 46, 0.05); border-color: rgba(229, 77, 46, 0.1); }
-.update-btn:hover { color: #c03112; background: rgba(229, 77, 46, 0.1); border-color: rgba(229, 77, 46, 0.2); }
-.red-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; background-color: #e54d2e; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+.update-btn { color: var(--danger); background: var(--accent-soft); border-color: var(--border-soft); }
+.update-btn:hover { color: var(--danger); background: var(--surface-pill); border-color: var(--border); }
+.red-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; background-color: var(--danger); border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
 
 /* ── Segmented filter group (Views + Label + Rating) ───────── */
 .control-row {
@@ -2391,9 +2408,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .subbar-toggle {
     display: inline-flex; align-items: stretch; gap: 2px;
     padding: 2px;
-    border: 1px solid rgba(212, 212, 216, 0.6);
-    background: var(--surface-soft);
-    border-radius: 9999px;
+    border: 1px solid var(--border);
+    background: var(--seg-track);
+    border-radius: var(--radius-pill);
     flex-shrink: 0;
     height: 28px;
 }
@@ -2421,9 +2438,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .view-btn:hover { color: var(--ink); }
 .filter-bar {
     display: flex; gap: 6px; overflow-x: auto;
-    scrollbar-width: none; flex: 1; min-width: 0; padding-bottom: 1px;
+    flex: 1; min-width: 0; padding-bottom: 1px;
 }
-.filter-bar::-webkit-scrollbar { display: none; }
 
 /* ── 「更多标签」下拉 ──────────────────────────────────────────────
  *
@@ -2576,7 +2592,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .color-clear:hover { color: var(--ink); background: var(--surface); }
 .color-value {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 12px; color: var(--muted);
     white-space: nowrap; min-width: 72px; padding-left: 1px;
 }
@@ -2792,7 +2808,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     --cgc-accent-strong: #d97706;
     --cgc-accent-soft: rgba(245, 158, 11, 0.14);
     --cgc-border: rgba(229, 231, 235, 0.92);
-    --cgc-shadow: rgba(15, 23, 42, 0.08);
+    --cgc-shadow: var(--shadow-card);
     --cgc-ring-bg: rgba(203, 213, 225, 0.34);
     --cgc-ring-text: rgba(55, 65, 81, 0.9);
     break-inside: avoid;
@@ -3028,8 +3044,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     font-size: 11px;
     line-height: 1.45;
     color: rgba(71, 85, 105, 0.92);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-        'Liberation Mono', 'Courier New', monospace;
+    font-family: var(--font-mono);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3048,7 +3063,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     flex-shrink: 0;
     padding: 0;
     border: 1px solid rgba(226, 232, 240, 0.96);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: rgba(255, 255, 255, 0.92);
     color: rgba(100, 116, 139, 0.88);
     cursor: pointer;
@@ -3125,7 +3140,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     align-items: center;
     gap: 5px;
     padding: 4px 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: rgba(240, 253, 244, 0.8);
     border: 1px solid rgba(134, 239, 172, 0.72);
     color: rgba(22, 101, 52, 0.86);
@@ -3155,7 +3170,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
     justify-content: center;
     min-height: 30px;
     padding: 0 12px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     appearance: none;
     cursor: pointer;
     font: inherit;
@@ -3187,9 +3202,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* The tone of a finished / failed card — OpenTu's anchor success / danger. */
 .cgc--tone-danger {
-    --cgc-accent: #dc2626;
-    --cgc-accent-strong: #b91c1c;
-    --cgc-accent-soft: rgba(220, 38, 38, 0.12);
+    --cgc-accent: var(--danger);
+    --cgc-accent-strong: var(--danger);
+    --cgc-accent-soft: var(--accent-soft);
     background:
         radial-gradient(circle at 16% 14%, rgba(254, 226, 226, 0.92), transparent 30%),
         radial-gradient(circle at 84% 82%, rgba(252, 165, 165, 0.18), transparent 32%),
@@ -3568,13 +3583,13 @@ button.lb-rail-card__thumb {
     font-weight: 600;
 }
 .card-actions .card-action-btn.is-danger:hover {
-    background: #dc2626;
+    background: var(--danger);
     border-color: #ef4444;
     color: #fff;
 }
 /* The second click of the in-place confirmation. */
 .card-actions .card-action-btn.is-confirming {
-    background: #dc2626;
+    background: var(--danger);
     border-color: #ef4444;
     color: #fff;
 }
@@ -3831,11 +3846,17 @@ button.lb-rail-card__thumb {
     --subtle: rgba(245,243,240,.48);
     --accent: #fbbf24;
     --accent-soft: rgba(251,191,36,.14);
+    --accent-warm: #fbbf24;
+    --accent-warm-dark: #f59e0b;
+    --accent-warm-soft: rgba(251,191,36,.14);
     --danger: #ff6b6b;
     --danger-soft: rgba(255,107,107,.14);
+    --scroll-thumb: rgba(255,255,255,.22);
+    --scroll-thumb-hover: rgba(255,255,255,.36);
     --shadow-card: 0 8px 28px rgba(0,0,0,.3);
     --shadow-pill: 0 2px 8px rgba(0,0,0,.28);
     --shadow-float: 0 18px 48px rgba(0,0,0,.42);
+    --shadow-dialog: 0 24px 56px rgba(0,0,0,.44);
     display: none;
     position: fixed; inset: 0;
     background: #171412;
@@ -3915,9 +3936,7 @@ button.lb-rail-card__thumb {
     display: flex; align-items: center;
     border: 0;
     background: transparent;
-    scrollbar-width: none;
-}
-.lb-thumbstrip::-webkit-scrollbar { display: none; }
+    }
 .lb-thumbstrip.is-locked { opacity: .5; }
 .lb-thumbstrip-track {
     flex: 1 1 auto;
@@ -3930,11 +3949,9 @@ button.lb-rail-card__thumb {
     background: transparent;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 7px, #000 calc(100% - 7px), transparent);
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 7px, #000 calc(100% - 7px), transparent);
     mask-image: linear-gradient(90deg, transparent, #000 7px, #000 calc(100% - 7px), transparent);
 }
-.lb-thumbstrip-track::-webkit-scrollbar { display: none; }
 .lb-thumb {
     flex: 0 0 auto;
     width: 24px; height: 24px;
@@ -4304,11 +4321,7 @@ button.lb-rail-card__thumb {
     padding: 14px;
     overflow-y: auto;
     color: var(--lb-text-muted);
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255,255,255,.22) transparent;
-}
-.lb-info-body::-webkit-scrollbar { width: 6px; }
-.lb-info-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 9999px; }
+        }
 .lb-info-body .lb-filename { background: rgba(255,255,255,.08); border-color: var(--lb-line); color: var(--lb-text); }
 .lb-info-body .lb-meta, .lb-info-body .ref-line { color: var(--lb-text-muted); }
 .lb-info-body .lb-gen { background: rgba(255,255,255,.06); border-color: var(--lb-line); }
@@ -4362,19 +4375,13 @@ button.lb-rail-card__thumb {
     overflow-y: auto;
     padding: 2px 2px 2px 0;
     /* 平时完全不显示滚动条；仅快速滑动时由 JS 加 .is-scrolling 短暂亮起 */
-    scrollbar-width: none;
-    scrollbar-color: transparent transparent;
-}
-.lb-rail-list.is-scrolling { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+        }
+.lb-rail-list.is-scrolling { }
 /* The stack hangs from the bottom edge (the rail's own bottom margin keeps
    it above the composer), so a short stack sits low in the column. Done with
    `margin-top: auto` rather than `justify-content: flex-end`, which makes the
    top of an overflowing list unreachable in some browsers. */
 .lb-rail-list > :first-child { margin-top: auto; }
-.lb-rail-list::-webkit-scrollbar { width: 0; }
-.lb-rail-list.is-scrolling::-webkit-scrollbar { width: 4px; }
-.lb-rail-list::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
-.lb-rail-list.is-scrolling::-webkit-scrollbar-thumb { background: var(--border); }
 
 .lb-rail-card { display: flex; flex-direction: column; gap: 7px; }
 .lb-rail-card__thumb {
@@ -4466,7 +4473,7 @@ button.lb-rail-card__thumb {
 .lb-rail-card__deleted-icon {
     width: 30px; height: 30px;
     display: grid; place-items: center;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: rgba(255,255,255,.08);
     border: 1px solid rgba(245,243,240,.14);
     color: #f5f3f0;
@@ -4614,8 +4621,7 @@ button.lb-rail-card__thumb {
     flex: 1 1 auto; min-width: 0;
     overflow-x: auto; overflow-y: hidden;
     padding: 2px 2px 6px;
-    scrollbar-width: thin;
-}
+    }
 .lp-strip .lp-item {
     flex: 0 0 184px; width: 184px; box-sizing: border-box;
     align-items: center; gap: 6px;
@@ -4763,7 +4769,7 @@ button.lb-rail-card__thumb {
 }
 .blur-dock__range {
     -webkit-appearance: none; appearance: none;
-    flex: 1; min-width: 48px; height: 4px; border-radius: 999px;
+    flex: 1; min-width: 48px; height: 4px; border-radius: var(--radius-pill);
     background: rgba(255,255,255,.18); outline: none; cursor: pointer;
 }
 .blur-dock__range::-webkit-slider-thumb {
@@ -5446,10 +5452,6 @@ button.lb-rail-card__thumb {
     border-color: rgba(255,255,255,.28);
     color: var(--lb-text);
 }
-.lightbox .lb-dock-panel *::-webkit-scrollbar,
-.lightbox .lb-info-popover *::-webkit-scrollbar { width: 6px; }
-.lightbox .lb-dock-panel *::-webkit-scrollbar-thumb,
-.lightbox .lb-info-popover *::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 9999px; }
 
 /* ── Palette ───────────────────────────────────────────────────────── */
 .lb-palette-panel { display: flex; flex-direction: column; gap: 8px; }
@@ -5550,7 +5552,7 @@ button.lb-rail-card__thumb {
     color: var(--muted); font-size: 12px;
 }
 .ref-code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 12px; color: var(--muted);
 }
 .ref-copy {
@@ -5840,13 +5842,13 @@ button.lb-rail-card__thumb {
    ═══════════════════════════════════════════════════════════════════ */
 
 .ai-input-bar {
-    --itu-orange:        #f59e0b;
-    --itu-orange-dark:   #d97706;
-    --itu-gray-light:    #f3f4f6;
-    --itu-gray-medium:   #9ca3af;
-    --itu-gray-dark:     #6b7280;
-    --itu-text-dark:     #1f2937;
-    --itu-danger:        #be1744;
+    --itu-orange:        var(--accent-warm);
+    --itu-orange-dark:   var(--accent-warm-dark, #d97706);
+    --itu-gray-light:    var(--surface-soft);
+    --itu-gray-medium:   var(--subtle);
+    --itu-gray-dark:     var(--muted);
+    --itu-text-dark:     var(--text);
+    --itu-danger:        var(--danger);
 
     --itu-font-size:     15px;
     --itu-line-height:   22.5px; /* 15 * 1.5 */
@@ -5943,12 +5945,13 @@ body.ws-collapsed .ai-input-bar {
    the lightbox is open, and therefore also cover the shared composer
    when it is reused in edit mode. */
 body.lightbox-open #aibBar {
-    --itu-orange: #fbbf24;
-    --itu-orange-dark: #f59e0b;
-    --itu-gray-light: rgba(255,255,255,.08);
-    --itu-gray-medium: rgba(245,243,240,.58);
-    --itu-gray-dark: rgba(245,243,240,.74);
-    --itu-text-dark: #f5f3f0;
+    --itu-orange: var(--accent-warm);
+    --itu-orange-dark: var(--accent-warm-dark);
+    --itu-gray-light: var(--surface-soft);
+    --itu-gray-medium: var(--subtle);
+    --itu-gray-dark: var(--muted);
+    --itu-text-dark: var(--text);
+    --itu-danger: var(--danger);
     --ai-input-bar-bg: #171412;
 }
 body.lightbox-open #aibBar .ai-input-bar__container {
@@ -5958,8 +5961,6 @@ body.lightbox-open #aibBar .ai-input-bar__container {
     backdrop-filter: blur(14px);
 }
 body.lightbox-open #aibBar .ai-input-bar__input::placeholder { color: rgba(245,243,240,.46); }
-body.lightbox-open #aibBar .ai-input-bar__input::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); }
-body.lightbox-open #aibBar .ai-input-bar__input::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.34); }
 body.lightbox-open #aibBar .aib-ref-chip__cover,
 body.lightbox-open .aib-ref-chip__cover { background: #171412; }
 body.lightbox-open #aibBar .aib-ref-chip__box,
@@ -6112,13 +6113,6 @@ body.lightbox-open .aib-dd--lightbox-dark .parameters-dropdown__section--highlig
 }
 body.lightbox-open .aib-dd--lightbox-dark .parameters-dropdown__advanced-toggle {
     background: transparent;
-    border-color: rgba(255,255,255,.1);
-}
-body.lightbox-open .aib-dd--lightbox-dark .model-dropdown__list::-webkit-scrollbar-thumb,
-body.lightbox-open .aib-dd--lightbox-dark .vendor-tab-panel__tabs::-webkit-scrollbar-thumb,
-body.lightbox-open .aib-dd--lightbox-dark .vendor-tab-panel__middle-tabs::-webkit-scrollbar-thumb,
-body.lightbox-open .aib-dd--lightbox-dark .vendor-tab-panel__content::-webkit-scrollbar-thumb {
-    background-color: rgba(255,255,255,.1);
     border-color: rgba(255,255,255,.1);
 }
 body.lightbox-open .aib-dd--lightbox-dark .aib-dd__search,
@@ -6451,9 +6445,9 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     max-height: calc(var(--aib-line-height, var(--itu-line-height)) * 6 + var(--itu-vpad));
     overflow-y: hidden;
     padding: 3px 12px;
-    padding-right: 40px;  /* clears the absolutely-positioned corner buttons */    margin: 0;
-    font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-                 'Microsoft YaHei', sans-serif;
+    padding-right: 40px;  /* clears the absolutely-positioned corner buttons */
+    margin: 0;
+    font-family: var(--font-sans);
     box-sizing: border-box;
     /* The textarea sits *above* the reference-chip layer, so the plain
        `[图N]` text it holds stays readable and the chip underneath is only
@@ -6472,13 +6466,6 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
        is what made the composer shake while a prompt was filled in. The
        card's border-radius animation carries the motion instead. */
 }
-.ai-input-bar__input::-webkit-scrollbar { width: 8px; }
-.ai-input-bar__input::-webkit-scrollbar-track { background: transparent; }
-.ai-input-bar__input::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, .2);
-    border-radius: 4px;
-}
-.ai-input-bar__input::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, .35); }
 .ai-input-bar__input::placeholder { color: var(--itu-gray-medium); }
 .ai-input-bar__input:focus,
 .ai-input-bar__input:hover { outline: none; border: none; box-shadow: none; }
@@ -6939,7 +6926,7 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
 .ai-input-bar__prompt-clear-btn:hover:not(:disabled),
 .ai-input-bar__prompt-clear-btn:focus-visible {
     background: rgba(220, 38, 38, .10);
-    color: #dc2626;
+    color: var(--danger);
 }
 .ai-input-bar__prompt-clear-btn:disabled { opacity: .5; cursor: not-allowed; }
 /* Hidden when there is nothing to clear.
@@ -7285,7 +7272,7 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     padding: 4px 8px;
     border-radius: 4px;
     font-size: 13px;
-    font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
+    font-family: var(--font-mono);
     white-space: nowrap;
     min-width: 0;
 }
@@ -7417,9 +7404,6 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     padding: 6px;
     position: relative;
 }
-.model-dropdown__list::-webkit-scrollbar { width: 4px; }
-.model-dropdown__list::-webkit-scrollbar-track { background: transparent; }
-.model-dropdown__list::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 2px; }
 
 .model-dropdown__empty {
     padding: 20px;
@@ -7471,7 +7455,7 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
 
 .model-dropdown__item-code {
     font-size: 12px;
-    font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
+    font-family: var(--font-mono);
     color: var(--itu-gray-dark, #6b7280);
     flex-shrink: 0;
 }
@@ -7591,9 +7575,6 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     display: flex;
     flex-direction: column;
 }
-.vendor-tab-panel__tabs::-webkit-scrollbar { width: 3px; }
-.vendor-tab-panel__tabs::-webkit-scrollbar-track { background: transparent; }
-.vendor-tab-panel__tabs::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 2px; }
 
 .vendor-tab-panel__tabs-list {
     display: flex;
@@ -7620,9 +7601,6 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     flex-direction: column;
     gap: 3px;
 }
-.vendor-tab-panel__middle-tabs::-webkit-scrollbar { width: 3px; }
-.vendor-tab-panel__middle-tabs::-webkit-scrollbar-track { background: transparent; }
-.vendor-tab-panel__middle-tabs::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 2px; }
 
 .vendor-tab-panel__tab {
     display: flex;
@@ -7683,9 +7661,6 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     min-width: 0;
     overflow-y: auto;
 }
-.vendor-tab-panel__content::-webkit-scrollbar { width: 4px; }
-.vendor-tab-panel__content::-webkit-scrollbar-track { background: transparent; }
-.vendor-tab-panel__content::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 2px; }
 
 /* ── Trigger buttons shared by every dropdown ──────────────────────── */
 
@@ -8192,7 +8167,7 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     height: 18px;
     padding: 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: transparent;
     color: #9ca3af;
     cursor: pointer;
@@ -8212,12 +8187,7 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     max-height: 260px;
     overflow-y: auto;
     padding: 2px 8px 8px;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(0, 0, 0, .15) transparent;
-}
-.prompt-list-panel__list::-webkit-scrollbar { width: 4px; }
-.prompt-list-panel__list::-webkit-scrollbar-track { background: transparent; }
-.prompt-list-panel__list::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, .15); border-radius: 2px; }
+        }
 
 .prompt-list-panel__empty {
     display: flex;
@@ -8234,7 +8204,7 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     width: 32px;
     height: 32px;
     margin-bottom: 2px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: #f3f4f6;
     color: #9ca3af;
 }
@@ -8439,10 +8409,10 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
     flex-direction: column;
     gap: 8px;
     padding: 10px;
-    border: 1px solid rgba(15, 23, 42, .08);
+    border: 1px solid rgba(17, 17, 19, .08);
     border-radius: 12px;
     background: #fff;
-    box-shadow: 0 12px 32px rgba(15, 23, 42, .16);
+    box-shadow: 0 12px 32px rgba(17, 17, 19, .18);
     opacity: 0;
     visibility: hidden;
     transition: opacity .15s ease;
@@ -8503,7 +8473,7 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
 .prompt-hover-card__thumb {
     aspect-ratio: 1 / 1;
     padding: 0;
-    border: 1px solid rgba(15, 23, 42, .08);
+    border: 1px solid rgba(17, 17, 19, .08);
     border-radius: 10px;
     overflow: hidden;
     background: #f3f4f6;
@@ -8555,10 +8525,6 @@ body.lightbox-open .prompt-history-popover--lightbox-dark .prompt-row__action--d
 .prompt-hover-card--lightbox-dark .prompt-hover-card__loading,
 .prompt-hover-card--lightbox-dark .prompt-hover-card__empty {
     color: rgba(245,243,240,.62);
-}
-.prompt-hover-card--lightbox-dark .prompt-hover-card__text::-webkit-scrollbar-thumb {
-    background: rgba(255,255,255,.22);
-    border-radius: 9999px;
 }
 
 /* The region-edit dock builds its own body-level layer instead of the
@@ -8639,11 +8605,7 @@ body.lightbox-open .lb-my-prompt-layer .prompt-row__cover {
     background: rgba(255,255,255,.08);
 }
 body.lightbox-open .lb-my-prompt-layer .prompt-list-panel__list {
-    scrollbar-color: rgba(255,255,255,.22) transparent;
-}
-body.lightbox-open .lb-my-prompt-layer .prompt-list-panel__list::-webkit-scrollbar-thumb {
-    background: rgba(255,255,255,.22);
-}
+    }
 
 @keyframes promptListPanelSlideUp {
     from { opacity: 0; transform: translateY(8px); }
@@ -8664,8 +8626,7 @@ body.lightbox-open .lb-my-prompt-layer .prompt-list-panel__list::-webkit-scrollb
     overflow: hidden;
     background: var(--bg, #fff);
     color: var(--text, #111113);
-    font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont,
-                 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    font-family: var(--font-sans);
 }
 .pm-toolbar {
     display: flex;
@@ -9431,37 +9392,13 @@ select.parameters-dropdown__field-input[multiple] { height: auto; min-height: 96
    The gallery used to be one white sheet with a drawer sliding over it.
    The reference layout is a three-column board: a light-grey board, and
    three floating cards on it — workspace island, canvas, assistant. The
-   shell tokens live here so the columns stay in step.
-
-   --shell-gap    space between the board and the cards
-   --col-gap      gutter between the gallery content and the two cards
-   --chat-width   width of the assistant column
-   --canvas-left  left edge of the gallery content (island + gutter)
+   shell tokens now live in the single :root at the top of this file.
    ═══════════════════════════════════════════════════════════════════ */
-:root {
-    --shell-gap:    10px;
-    /* The gallery now IS the board, so the gutter between the gallery
-       content and the two floating cards is closed: the cards sit directly
-       on the content's edge and the grid's own 22px padding provides the
-       breathing room. One value drives BOTH sides (left edge, right edge,
-       composer centring), so the two sides stay symmetric. */
-    --col-gap:      0px;
-    --chat-width:   400px;
-    --shell-bg:     #F4F4F6;
-    --shell-card:   #FFFFFF;
-    --shell-panel:  #F9F9FB;
-
-    --canvas-left:  calc(var(--ws-width) + var(--col-gap));
-}
 
 /* Narrow screens: the two side columns shrink together. The workspace
    and the assistant are the same width by design, so they have to
    narrow as a pair — shrinking only one of them would break that
-   symmetry again.
-
-   This rule has to live AFTER the shell tokens above: a plain
-   ``:root`` later in the file beats a media-query rule that came
-   earlier, no matter how narrow the screen is. */
+   symmetry again. */
 @media (max-width: 1100px) {
     :root { --ws-width: 320px; --chat-width: 320px; }
     .lb-thumbstrip { display: none; }
@@ -9604,7 +9541,7 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     border: 1px solid var(--line, #e2e8f0);
     background: transparent; color: var(--muted);
-    border-radius: 999px; padding: 5px 12px;
+    border-radius: var(--radius-pill); padding: 5px 12px;
     font-size: 11px; font-weight: 650; cursor: pointer;
     transition: background .15s, color .15s, border-color .15s;
 }
@@ -9753,7 +9690,7 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
     color: var(--danger);
 }
 .chat-bubble code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 11px;
     padding: 1px 4px; border-radius: 5px;
     background: var(--surface-pill);
@@ -9830,7 +9767,7 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
 .chat-tool-item {
     display: flex; gap: 6px; align-items: baseline;
     margin-top: 4px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 10.5px;
     word-break: break-all;
 }
@@ -9949,11 +9886,13 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
  * pixel sizes.
  */
 .chat-composer {
-    --itu-orange:      #f59e0b;
-    --itu-orange-dark: #d97706;
-    --itu-gray-light:  #f3f4f6;
-    --itu-gray-medium: #9ca3af;
-    --itu-gray-dark:   #6b7280;
+    --itu-orange:      var(--accent-warm);
+    --itu-orange-dark: var(--accent-warm-dark, #d97706);
+    --itu-gray-light:  var(--surface-soft);
+    --itu-gray-medium: var(--subtle);
+    --itu-gray-dark:   var(--muted);
+    --itu-text-dark:   var(--text);
+    --itu-danger:      var(--danger);
 
     flex: 0 0 auto;
     display: flex;
@@ -9994,8 +9933,7 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
     color: var(--text);
     font-size: 13px; line-height: 1.55;
     resize: none;
-    font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-                 'Microsoft YaHei', sans-serif;
+    font-family: var(--font-sans);
     outline: none;
     word-break: break-word;
     overflow-wrap: break-word;
@@ -10170,10 +10108,9 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
     flex-direction: column;
     max-height: min(560px, 72vh);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius-lg);
     background: var(--surface);
-    box-shadow: 0 12px 36px rgba(17, 17, 19, .14),
-                0 2px 8px rgba(17, 17, 19, .06);
+    box-shadow: var(--shadow-float);
     overflow: hidden;
     font-size: 11px;
 }
@@ -10503,29 +10440,8 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
 
 /* ═══════════════════════════════════════════════════════════════════
    GALLERY SCROLL AFFORDANCE (position + a way back)
-   图库的「位置感」和「回头路」。
-
-   之前图库把滚动条**故意藏掉**了（``.app-main::-webkit-scrollbar`` 的
-   宽度是 0，``scrollbar-width: none``），于是图片一多就既不知道自己在
-   第几屏，也没法从最底部回到最上面。
-
-   现在补上：
-
-     * ``.gallery-scrollbar`` —— 一根**悬浮**的细条。滚动时淡入、停下
-       1 秒淡出，可以拖动滑块，也可以点轨道跳转。它是 ``fixed`` 浮在
-       内容**上方**的，所以**不占布局宽度** —— 瀑布流（``masonry.js``）
-       算出来的列宽一个像素都不会变。
-
-     * ``.gallery-to-top`` —— 右下角悬浮的「回到顶部」按钮，滚过一段
-       距离才出现，点一下平滑回到顶部。
-
-   位置由 ``gallery-scroll.js`` 动态算出来（贴着内容区右缘），所以助手
-   面板开/关、工作区收起/展开、窄屏 —— 全都自动跟随。
-
-   为什么不用浏览器自带的滚动条？自带的那根要么常驻、要么直接不见，
-   **没有淡出动画**，而且它是内容流的一部分 —— 想让它悬浮就得把它藏掉
-   再自己画一根。所以原生那条继续藏着（见上面 ``.app-main`` 的
-   ``scrollbar-width: none``），这里自己画一根。
+   全站统一的悬浮滚动条：所有原生滚动条默认隐藏，只有滚动时才淡入
+   这根细条，停下 1 秒淡出；不占布局宽度，也不改变瀑布流列宽。
    ═══════════════════════════════════════════════════════════════════ */
 
 .gallery-scrollbar {
@@ -10533,8 +10449,8 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
     left: 0;
     top: 0;
     width: 10px;
-    z-index: 150;
-    /* 命中区比可见的那根宽 —— 6px 的细条太难点。 */
+    /* 浮在对话抽屉（190）和灯箱（200）之上，滚动任意面板都能看到。 */
+    z-index: 9500;
     cursor: pointer;
     touch-action: none;
     opacity: 0;
@@ -10557,14 +10473,13 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
     left: 2px;
     top: 0;
     width: 6px;
-    border-radius: 9999px;
-    /* 沿用项目已有的滚动条配色（``gallery.css`` 顶部的 ACTUM 风格）。 */
-    background: rgba(161, 161, 170, 0.45);
+    border-radius: var(--radius-pill);
+    background: var(--scroll-thumb);
     transition: background .15s ease;
 }
 .gallery-scrollbar:hover .gallery-scrollbar__thumb,
 .gallery-scrollbar.is-dragging .gallery-scrollbar__thumb {
-    background: rgba(113, 113, 122, 0.7);
+    background: var(--scroll-thumb-hover);
 }
 
 /* ── 回到顶部 ──────────────────────────────────────────────────── */
@@ -10624,10 +10539,7 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
     margin: 4px 0 2px;
     min-width: 0;
     overflow-x: auto;
-    scrollbar-width: thin;
-}
-.tq-item__layers::-webkit-scrollbar { height: 4px; }
-.tq-item__layers::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, .35); border-radius: 2px; }
+    }
 .tq-item__layers-title {
     flex: none;
     font-size: 10px;
@@ -10651,12 +10563,12 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
 }
 .tq-item__layer-thumb:hover {
     transform: translateY(-1px);
-    border-color: var(--accent, #5A4FCF);
+    border-color: var(--accent, var(--accent));
     box-shadow: 0 3px 10px rgba(17, 17, 19, .16);
     z-index: 2;
 }
 .tq-item__layer-thumb:focus-visible {
-    outline: 2px solid var(--accent, #5A4FCF);
+    outline: 2px solid var(--accent, var(--accent));
     outline-offset: 1px;
 }
 .tq-item__layer-thumb img {
@@ -10855,7 +10767,7 @@ body.ws-collapsed.chat-panel-open .ai-input-bar {
 .lp-props__val { flex: 0 0 34px; text-align: right; font-size: 10px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* Layer list inside the drawer. */
-.lp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 2px; scrollbar-width: thin; }
+.lp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 2px; }
 .lp-item__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .lp-item__controls { display: flex; align-items: center; gap: 5px; }
 .lp-opacity { flex: 1; min-width: 50px; height: 18px; accent-color: var(--ink); }

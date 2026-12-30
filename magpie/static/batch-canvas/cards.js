@@ -125,22 +125,30 @@ window.MagpieBatchCanvasParts.push(
      * ``ids`` 是**新的完整顺序** —— 前端已经算好了该长什么样，
      * 后端只管按这个顺序重写 ``slot``。
      */
+    let cardOrderSeq = 0;
+
     function submitCardOrder(ids) {
         if (!State.canvasId || !ids || !ids.length) return Promise.resolve(null);
-        return api('/api/batch/canvases/' + encodeURIComponent(State.canvasId)
+        const canvasId = State.canvasId;
+        const seq = ++cardOrderSeq;
+        return api('/api/batch/canvases/' + encodeURIComponent(canvasId)
             + '/cards/order', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ cardIds: ids }),
         }).then((data) => {
+            // 连续拖拽 / 方向键排序时，旧请求迟到不得覆盖新顺序。
+            if (seq !== cardOrderSeq
+                || String(State.canvasId || '') !== String(canvasId)) return null;
             if (data && data.cards) {
                 State.cards = data.cards;
                 reindexCards();
             }
-            return loadCanvas(State.canvasId);
+            return loadCanvas(canvasId);
         }).catch((err) => {
+            if (String(State.canvasId || '') !== String(canvasId)) return null;
             toast(err.message || '排序没能存住', 'error');
-            return loadCanvas(State.canvasId);
+            return loadCanvas(canvasId);
         });
     }
 
@@ -154,14 +162,23 @@ window.MagpieBatchCanvasParts.push(
      * 灯箱在画布里该走的那一串图。
      *
      * 图库里的缩略条和左右方向键读的是网格的数据集；画布模式下那批图
-     * 跟用户正在看的东西没关系。这里按**卡片顺序**把每张卡的结果图
-     * 依次排开，交给 gallery.js 的 ``MagpiePreviewHost``。
+     * 跟用户正在看的东西没关系。这里按**卡片顺序**排开每张卡的结果图
+     * —— 从卡片点结果图时，缩略条 / 方向键就只在这批结果里走。
      *
-     * 只列有图的卡片（还在生成中的卡没有可看的图），id 去重。
+     * 参考图池的图是「生成素材」，不是结果，不混进这条序列（否则
+     * 方向键会从参考图一路翻起，跟卡片结果对不上）。
+     *
+     * 只列有效 id 并去重（还在生成中的卡没有可看的图）。
      */
     function previewItems() {
         const seen = {};
         const items = [];
+        const push = (value, filename) => {
+            const id = Number(value);
+            if (!Number.isFinite(id) || id <= 0 || seen[id]) return;
+            seen[id] = true;
+            items.push({ id: id, coverId: id, filename: filename });
+        };
         State.cards.slice().sort((a, b) => (a.slot || 0) - (b.slot || 0))
             .forEach((card) => {
                 if (!card) return;
@@ -170,14 +187,7 @@ window.MagpieBatchCanvasParts.push(
                     : (card.resultImageId ? [card.resultImageId] : []);
                 const title = String(card.title || '').trim();
                 ids.forEach((value) => {
-                    const id = Number(value);
-                    if (!Number.isFinite(id) || id <= 0 || seen[id]) return;
-                    seen[id] = true;
-                    items.push({
-                        id: id,
-                        coverId: id,
-                        filename: (title ? title + ' · ' : '') + '#' + id,
-                    });
+                    push(value, (title ? title + ' · ' : '') + '#' + value);
                 });
             });
         return items;
@@ -517,8 +527,28 @@ window.MagpieBatchCanvasParts.push(
      * 同一套模式。用户误点一次「批量删除」，二十张卡的提示词就没了。
      */
     function runBatchAction(action, button) {
-        const ids = Array.from(State.selected || []);
+        if (State.batchActionBusy) {
+            toast('上一批操作还在进行，请稍等', 'warn');
+            return;
+        }
+        // 只保留当前画布上真实存在的卡片 —— 跨画布残留的选中 id
+        // 绝不能带到新画布上执行删除 / 生成。
+        const ids = Array.from(State.selected || []).filter((id) => !!findCard(id));
+        // 从选中态里摘掉这批 id —— **不在这里摘**：批量删除要二次确认，
+        // 第一次点击只「武装」状态，选中态必须留到确认那一刻，
+        // 否则第二次点击算出来的 ids 为空，删除永远执行不到。
+        const clearIdsFromSelection = (list) => {
+            (list || []).forEach((id) => {
+                if (!State.selected.has(id)) return;
+                State.selected.delete(id);
+                const box = document.querySelector('[data-select-card="' + id + '"]');
+                if (box) box.checked = false;
+                const node = document.querySelector('[data-card-id="' + id + '"]');
+                if (node) node.classList.remove('bc-card--selected');
+            });
+        };
         if (!ids.length) {
+            renderCardSelection();
             toast('先选几张卡片', 'error');
             return;
         }
@@ -529,44 +559,65 @@ window.MagpieBatchCanvasParts.push(
 
         if (action === 'delete') {
             // 二次确认 —— 第一次点把按钮变成「确认删除？」。
-            if (button && !button._armed) {
-                button._armed = true;
-                const original = button.textContent;
-                button.textContent = '确认删除 ' + ids.length + ' 张？';
-                button.classList.add('is-armed');
-                setTimeout(() => {
-                    if (!button) return;
-                    button._armed = false;
-                    button.textContent = original;
-                    button.classList.remove('is-armed');
+            // 确认状态记在 State 上，重写批量条时不丢失。
+            if (!State.batchDeleteArmed || State.batchDeleteArmedIds !== ids.join(',')) {
+                State.batchDeleteArmed = true;
+                State.batchDeleteArmedIds = ids.join(',');
+                renderCardSelection();
+                if (State.batchDeleteArmTimer) {
+                    window.clearTimeout(State.batchDeleteArmTimer);
+                }
+                State.batchDeleteArmTimer = window.setTimeout(() => {
+                    State.batchDeleteArmed = false;
+                    State.batchDeleteArmedIds = '';
+                    State.batchDeleteArmTimer = null;
+                    renderCardSelection();
                 }, 3000);
                 return;
             }
-            if (button) {
-                button._armed = false;
-                button.textContent = '批量删除';
-                button.classList.remove('is-armed');
+            State.batchDeleteArmed = false;
+            State.batchDeleteArmedIds = '';
+            if (State.batchDeleteArmTimer) {
+                window.clearTimeout(State.batchDeleteArmTimer);
+                State.batchDeleteArmTimer = null;
             }
             // 逐张删除 —— 快照整批留存，撤销可一次整体还原（按原 slot 排序）。
             const snapshots = ids.map((id) => {
                 const card = findCard(id);
                 return card ? { card: cardSnapshot(card), slot: card.slot } : null;
             }).filter(Boolean).sort((a, b) => (a.slot || 0) - (b.slot || 0));
-            if (snapshots.length) rememberCardUndo({ cards: snapshots });
+            State.batchActionBusy = true;
+            renderCardSelection();
             Promise.all(ids.map((id) => api('/api/batch/cards/' + encodeURIComponent(id),
                     { method: 'DELETE' }).catch(() => null)))
-            .then(() => {
-                State.selected.clear();
-                toast('已删除 ' + ids.length + ' 张卡片（可撤销）');
+            .then((results) => {
+                const deletedIds = ids.filter((id, i) => !!results[i]);
+                State.batchActionBusy = false;
+                if (!deletedIds.length) {
+                    renderCardSelection();
+                    toast('删除失败，请重试', 'error');
+                    return null;
+                }
+                // 撤销快照**在删除成功后**才记 —— 以前先记后删，
+                // 删除失败时「撤销」按钮会对着一张没删掉的卡发 restore。
+                const doneSnapshots = snapshots.filter(
+                    (s) => deletedIds.indexOf(s.card.id) >= 0);
+                if (doneSnapshots.length) rememberCardUndo({ cards: doneSnapshots });
+                clearIdsFromSelection(deletedIds);
+                toast('已删除 ' + deletedIds.length + ' 张卡片（可撤销）');
                 return loadCanvas(State.canvasId);
+            })
+            .catch((err) => {
+                State.batchActionBusy = false;
+                renderCardSelection();
+                toast(err.message || '删除失败', 'error');
             });
             return;
         }
 
-        if (button) {
-            button.disabled = true;
-            button.textContent = '处理中…';
-        }
+        clearIdsFromSelection(ids);
+        State.batchActionBusy = true;
+        renderCardSelection();
         api('/api/batch/canvases/' + encodeURIComponent(State.canvasId)
             + '/cards/batch', {
             method: 'POST',
@@ -578,10 +629,8 @@ window.MagpieBatchCanvasParts.push(
                 folderId: currentFolderId(),
             }),
         }).then((data) => {
-            if (button) {
-                button.disabled = false;
-                button.textContent = batchActionLabel(action);
-            }
+            State.batchActionBusy = false;
+            renderCardSelection();
             if (!data || data.ok === false) {
                 toast((data && data.error) || '操作失败', 'error');
                 return null;
@@ -603,10 +652,8 @@ window.MagpieBatchCanvasParts.push(
             }
             return loadCanvas(State.canvasId);
         }).catch((err) => {
-            if (button) {
-                button.disabled = false;
-                button.textContent = batchActionLabel(action);
-            }
+            State.batchActionBusy = false;
+            renderCardSelection();
             toast(err.message || '操作失败', 'error');
         });
     }
@@ -670,12 +717,17 @@ window.MagpieBatchCanvasParts.push(
     function deleteCardWithUndo(cardId) {
         const card = findCard(cardId);
         if (!card) return;
-        rememberCardUndo({ cards: [{ card: cardSnapshot(card), slot: card.slot }] });
+        const snapshot = { card: cardSnapshot(card), slot: card.slot };
         // 卡片没了，它那条「翻到第几张」的记录也没意义了。
         if (State.previewImageByCard) delete State.previewImageByCard[cardId];
         api('/api/batch/cards/' + encodeURIComponent(cardId),
             { method: 'DELETE' })
-            .then(() => loadCanvas(State.canvasId))
+            .then(() => {
+                // 删除真的成功了才亮「撤销」条 —— 以前先记后删，
+                // 删除失败时撤销按钮会对着没删掉的卡 restore 一次。
+                rememberCardUndo({ cards: [snapshot] });
+                return loadCanvas(State.canvasId);
+            })
             .catch((err) => {
                 toast(err.message || '删除失败', 'error');
             });
@@ -688,12 +740,17 @@ window.MagpieBatchCanvasParts.push(
      * 破坏性动作，但撤销窗口太长会让用户搞不清「现在还能不能撤」。
      */
     function renderUndoBar() {
-        if (!State.undoCard && !State.undoPool) return '';
-        const undoCount = State.undoCard
-            ? (State.undoCard.cards ? State.undoCard.cards.length
-                : (State.undoCard.card ? 1 : 0)) : 0;
-        const label = State.undoCard
-            ? '已删除 ' + undoCount + ' 张卡片' : State.undoPool.label;
+        // 显示和点击必须看同一笔后悔药 —— 以前显示卡片删除、
+        // 点击却撤销参考图池，按钮名实不符。
+        const undo = State.undoCard || State.undoPool;
+        if (!undo) return '';
+        let label = State.undoPool ? State.undoPool.label : '';
+        if (State.undoCard) {
+            const undoCount = State.undoCard.cards
+                ? State.undoCard.cards.length
+                : (State.undoCard.card ? 1 : 0);
+            label = '已删除 ' + undoCount + ' 张卡片';
+        }
         return '<div class="bc-undo-bar" id="bcUndoBar" ' +
             'data-bc-region="undo">' +
             '<span>' + esc(label) + '</span>' +
@@ -708,8 +765,8 @@ window.MagpieBatchCanvasParts.push(
         if (!btn || btn._bcBound) return;
         btn._bcBound = true;
         btn.addEventListener('click', () => {
-            if (State.undoPool) undoLastPoolChange();
-            else undoLastDelete();
+            if (State.undoCard) undoLastDelete();
+            else if (State.undoPool) undoLastPoolChange();
         });
     }
 
@@ -790,7 +847,10 @@ window.MagpieBatchCanvasParts.push(
         let total = 0;
         (cards || []).forEach((card) => {
             const count = Number(cardParams(card).count || 1);
-            total += Number.isFinite(count) && count > 0 ? Math.floor(count) : 1;
+            // 与后端 MAX_CARD_OUTPUTS（10）对齐：前端曾显示 100、
+            // 实际只提 10 张，确认框会误导计费预期。
+            total += Number.isFinite(count) && count > 0
+                ? Math.min(10, Math.floor(count)) : 1;
         });
         return total;
     }
@@ -836,10 +896,21 @@ window.MagpieBatchCanvasParts.push(
         const { cards } = generationTargets();
         if (!cards.length) return;
         const canvasId = State.canvasId;
-        // 规模确认 —— 用户点下去之前先知道要花多少。
+        // 规模确认是异步弹窗 —— 在弹窗期间就要占位锁住，
+        // 否则连点两下会通过两次 State.generating 检查、下两单。
+        State.generating = true;
+        syncGenerateButton();
         confirmScale(cards).then((ok) => {
-            if (!ok || State.generating || canvasId !== State.canvasId) return;
+            if (!ok || canvasId !== State.canvasId) {
+                State.generating = false;
+                syncGenerateButton();
+                return;
+            }
             submitGenerateAll(cards);
+        }).catch((err) => {
+            State.generating = false;
+            syncGenerateButton();
+            toast(err.message || '提交失败', 'error');
         });
     }
 
@@ -884,6 +955,54 @@ window.MagpieBatchCanvasParts.push(
 
     /* ── 进度同步（靠队列的事件流） ─────────────────────────────── */
     /* ── 进度同步（靠队列的事件流）────────────────────────────── */
+
+    let _resultsSyncInFlight = false;
+    let _resultsSyncQueued = null;
+    let _resultsSyncQueuedCanvas = '';
+
+    /** 结果上报合流 —— 在途时新 pending 先合并排队，失败有限重试。 */
+    function postResultsPending(pending, canvasId, attempt) {
+        if (!pending.length || !canvasId) return;
+        if (String(State.canvasId || '') !== String(canvasId)) return;
+        if (_resultsSyncInFlight) {
+            const byKey = new Map();
+            (_resultsSyncQueued || []).concat(pending).forEach((p) => {
+                byKey.set(p.cardId + ':' + p.taskId, p);
+            });
+            _resultsSyncQueued = Array.from(byKey.values());
+            _resultsSyncQueuedCanvas = canvasId;
+            return;
+        }
+        _resultsSyncInFlight = true;
+        api('/api/batch/canvases/' + encodeURIComponent(canvasId)
+            + '/results', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ results: pending }),
+        }).then(() => {
+            _resultsSyncInFlight = false;
+            const queued = _resultsSyncQueued;
+            const queuedCanvas = _resultsSyncQueuedCanvas;
+            _resultsSyncQueued = null;
+            _resultsSyncQueuedCanvas = '';
+            if (queued && queued.length) postResultsPending(queued, queuedCanvas, 0);
+        }).catch((err) => {
+            _resultsSyncInFlight = false;
+            const tries = attempt || 0;
+            if (tries < 3 && String(State.canvasId || '') === String(canvasId)) {
+                window.setTimeout(
+                    () => postResultsPending(pending, canvasId, tries + 1), 2000);
+            } else {
+                console.warn('[magpie] 卡片结果保存失败', err);
+                toast('部分生成结果没能存住（已重试 3 次）', 'warn');
+            }
+            const queued = _resultsSyncQueued;
+            const queuedCanvas = _resultsSyncQueuedCanvas;
+            _resultsSyncQueued = null;
+            _resultsSyncQueuedCanvas = '';
+            if (queued && queued.length) postResultsPending(queued, queuedCanvas, 0);
+        });
+    }
 
     function syncFromQueue() {
         const queue = window.MagpieTaskQueue;
@@ -955,15 +1074,7 @@ window.MagpieBatchCanvasParts.push(
             }
         });
         if (pending.length && State.canvasId) {
-            api('/api/batch/canvases/' + encodeURIComponent(State.canvasId)
-                + '/results', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ results: pending }),
-            }).catch((err) => {
-                console.warn('[magpie] 卡片结果保存失败', err);
-                toast('部分生成结果没能存住（将重试同步）', 'warn');
-            });
+            postResultsPending(pending, State.canvasId, 0);
         }
         syncProgressTicker();
         if (dirty) scheduleRender();
@@ -1283,15 +1394,24 @@ window.MagpieBatchCanvasParts.push(
         //
         // 不是直接覆盖 ``State.pool.refs`` 再渲染 —— 池子落库之后，
         // 助手那边看到的和画布这边看到的就是同一份数据。
-        const incoming = (images || []).map((item) => ({
-            id: item.id,
-            code: item.code,
-            category: item.category,
-            label: item.label,
-            group: item.group,
-            isLastInGroup: !!item.isLastInGroup,
-            selected: true,
-        }));
+        const incoming = (images || []).map((item) => {
+            // 上游（助手提取 / Amazon 抓取）可能带槽位信息；没带就
+            // 按旧兼容池归到 ref，绝不让它不带 slotType 直接落库。
+            const type = SLOT_TYPES.indexOf(item.slotType) >= 0
+                ? item.slotType : 'ref';
+            return {
+                id: item.id,
+                code: item.code,
+                category: type === 'ref'
+                    ? (item.category || poolSlotCategory('ref'))
+                    : poolSlotCategory(type),
+                slotType: type,
+                label: item.label,
+                group: item.group,
+                isLastInGroup: !!item.isLastInGroup,
+                selected: true,
+            };
+        });
         if (!incoming.length) return;
 
         // 主图已经在池子里的话别重复加。
@@ -1375,7 +1495,11 @@ window.MagpieBatchCanvasParts.push(
                     }),
                 }),
             })).then(() => loadCanvas(State.canvasId))
-            .then(() => toast('已分发 ' + cards.length + ' 组到批量画布'));
+            .then(() => toast('已分发 ' + cards.length + ' 组到批量画布'))
+            .catch((err) => {
+                console.warn('[magpie] 分发卡片失败', err);
+                toast((err && err.message) || '分发失败', 'error');
+            });
     }
 
     /* ── open ─────────────────────────────── */
@@ -1389,10 +1513,14 @@ window.MagpieBatchCanvasParts.push(
         // 起步区（链接输入框、三步引导）是纯前端的东西，不依赖任何
         // 后端数据，所以必须无条件先画出来。
         //
-        // 打开画布 = 全新的一眼，从顶部开始（重画会保留滚动位置，
-        // 这里显式要求回顶）。
-        resetCanvasScroll();
+        // 首次进入画布 = 全新的一眼，从顶部开始；已经在同一张画布里
+        // （助手再次触发 open()、切回画布视图）不要打断当前滚动位置。
+        const canvasHost = document.getElementById('batchCanvas');
+        const firstOpen = !State.canvasId
+            || !canvasHost || !canvasHost.hasChildNodes();
+        if (firstOpen) resetCanvasScroll();
         render();
+        if (typeof loadSkillContext === 'function') loadSkillContext();
 
         const uiState = window.MagpieUiState;
         const stored = uiState ? uiState.read('batch.canvasId', '') : '';

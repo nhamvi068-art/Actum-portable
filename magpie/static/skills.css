@@ -28,15 +28,12 @@
  * The class is applied by skill-manager.js when it creates the window.
  */
 .winbox.winbox-skills-window {
-    border-radius: 14px !important;
+    border-radius: var(--radius-lg) !important;
     overflow: hidden;
-    background: #fff;
+    background: var(--surface);
     /* Above the shell (120 / 180 / 190) but below the toast (9999). */
     z-index: 1000 !important;
-    box-shadow:
-        0 32px 64px -12px rgba(15, 23, 42, .22),
-        0 16px 32px -8px rgba(15, 23, 42, .10),
-        0 0 0 1px rgba(15, 23, 42, .06);
+    box-shadow: var(--shadow-float), 0 0 0 1px var(--border-soft);
     transition: width .3s, height .3s, left .3s, top .3s,
                 box-shadow .2s ease;
 }
@@ -57,11 +54,11 @@
        on the left and the buttons on the right. */
     flex-direction: row-reverse;
     align-items: center;
-    height: 44px;
-    padding: 0 10px;
-    background: #fff;
-    border-bottom: 1px solid rgba(15, 23, 42, .08);
-    border-radius: 14px 14px 0 0;
+    height: 48px;
+    padding: 0 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border-soft);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     position: relative;
 }
 .winbox.winbox-skills-window .wb-drag {
@@ -77,10 +74,10 @@
 .winbox.winbox-skills-window .wb-title {
     padding-left: 0;
     font-family: inherit;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 700;
-    line-height: 44px;
-    color: #0f172a;
+    line-height: 48px;
+    color: var(--ink);
 }
 .winbox.winbox-skills-window .wb-control {
     display: flex;
@@ -96,9 +93,9 @@
    header here is white, so the glyphs are inverted to dark and get the
    grey chip treatment the settings window uses. */
 .winbox.winbox-skills-window .wb-control > * {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
     background-size: 14px;
     background-repeat: no-repeat;
     background-position: center;
@@ -182,36 +179,35 @@
 .skp-prompt,
 .sk-root,
 .skp {
-    --surface:        #fff;
-    --surface-soft:   #f4f4f5;
-    --surface-pill:   #efeff1;
-    --island-bg:      #f9f9fb;
-    --border:         #e6e6e9;
-    --text:           #111113;
-    --ink:            #111113;
-    --muted:          #71717a;
-    --subtle:         #a1a1aa;
-    --faint:          rgba(17, 17, 19, .36);
-    --sk-ink:         #111113;
-    --sk-text:        #111113;
-    --sk-muted:       #71717a;
-    --sk-subtle:      #a1a1aa;
-    --sk-faint:       rgba(17, 17, 19, .36);
-    --sk-line:        #e6e6e9;
-    --sk-line-strong: #d4d4d8;
-    --sk-fill:        #f4f4f5;
-    --sk-fill-soft:   #fafafa;
-    --sk-pill:        #efeff1;
-    --sk-seg-track:   #eaeaef;
+    --surface:        var(--surface);
+    --surface-soft:   var(--surface-soft);
+    --surface-pill:   var(--surface-pill);
+    --island-bg:      var(--island-bg);
+    --border:         var(--border);
+    --text:           var(--text);
+    --ink:            var(--ink);
+    --muted:          var(--muted);
+    --subtle:         var(--subtle);
+    --faint:          var(--faint);
+    --sk-ink:         var(--ink);
+    --sk-text:        var(--text);
+    --sk-muted:       var(--muted);
+    --sk-subtle:      var(--subtle);
+    --sk-faint:       var(--faint);
+    --sk-line:        var(--border);
+    --sk-line-strong: var(--border-strong);
+    --sk-fill:        var(--surface-soft);
+    --sk-fill-soft:   var(--island-bg);
+    --sk-pill:        var(--surface-pill);
+    --sk-seg-track:   var(--seg-track);
 }
 
 .sk-root {
     display: flex;
     height: 100%;
     overflow: hidden;
-    font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-                 'Microsoft YaHei', sans-serif;
-    background: #fff;
+    font-family: var(--font-sans);
+    background: var(--surface);
 }
 
 /* ── Sidebar ──────────────────────────────────────────────────────── */
@@ -400,7 +396,7 @@
    monospaced and dimmed — it is an identifier, not a title. */
 .sk-item__id {
     font-size: 10px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     color: var(--sk-faint);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -555,7 +551,7 @@
 }
 .sk-head__id {
     font-size: 11px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     color: var(--sk-faint);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -720,7 +716,7 @@
 }
 /* The folder name is a path — it has to read as secondary. */
 .sk-input--name {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
     color: var(--sk-muted);
     background: var(--sk-fill-soft);
@@ -834,7 +830,7 @@
     border-radius: 8px;
     background: transparent;
     color: var(--sk-text);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 11.5px;
     padding: 6px 7px;
     cursor: pointer;
@@ -887,7 +883,7 @@
     font-size: 11.5px;
     font-weight: 600;
     color: var(--sk-ink);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
 }
 .sk-files__hint {
     font-size: 11px;
@@ -901,7 +897,7 @@
     outline: none;
     resize: vertical;
     padding: 11px 13px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
     line-height: 1.65;
     color: var(--sk-text);
@@ -934,7 +930,7 @@
     border: 1px solid var(--sk-line);
     border-radius: 10px;
     background: var(--sk-fill-soft);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 11.5px;
     line-height: 1.6;
     color: var(--sk-text);
@@ -978,7 +974,7 @@
     border-color: #d97706;
 }
 .sk-btn--primary.is-dirty:hover { background: #b45309; border-color: #b45309; }
-.sk-btn--danger { color: #dc2626; border-color: rgba(220, 38, 38, .3); }
+.sk-btn--danger { color: var(--danger); border-color: var(--border-strong); }
 .sk-btn--danger:hover { background: rgba(220, 38, 38, .08); }
 .sk-btn--ghost { border-color: transparent; color: var(--sk-muted); }
 .sk-btn--ghost:hover { background: var(--sk-fill); border-color: transparent; }
@@ -998,7 +994,7 @@
     border-radius: 9px;
     padding: 6px 9px;
     font-size: 12px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     background: #fff;
     color: var(--sk-text);
     outline: none;
@@ -1034,7 +1030,7 @@
     transition: background .15s;
 }
 .sk-more__item:hover { background: var(--sk-fill-soft); }
-.sk-more__item--danger { color: #dc2626; }
+.sk-more__item--danger { color: var(--danger); }
 .sk-more__item--danger:hover { background: rgba(220, 38, 38, .08); }
 
 /* The stage holds the form panel and the AI drawer.
@@ -1126,7 +1122,7 @@
     border: 1px solid rgba(220, 38, 38, .35);
     border-radius: 9px;
     background: rgba(220, 38, 38, .06);
-    color: #dc2626;
+    color: var(--danger);
     font-size: 12px;
     line-height: 1.55;
     padding: 8px 10px;
@@ -1161,7 +1157,7 @@
 }
 .sk-draft__id {
     font-size: 11px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     color: var(--sk-faint);
 }
 .sk-draft__desc {
@@ -1176,14 +1172,14 @@
 .sk-draft-file summary {
     padding: 7px 10px;
     background: var(--sk-fill-soft);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 11.5px;
     cursor: pointer;
 }
 .sk-draft-code {
     margin: 0;
     padding: 9px 11px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 11.5px;
     line-height: 1.6;
     color: var(--sk-text);
@@ -1235,7 +1231,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(15, 23, 42, .38);
+    background: rgba(17, 17, 19, .36);
     animation: skp-prompt-in .14s ease-out;
 }
 @keyframes skp-prompt-in {
@@ -1247,7 +1243,7 @@
     background: #fff;
     border-radius: 16px;
     padding: 18px 18px 14px;
-    box-shadow: 0 24px 48px -12px rgba(15, 23, 42, .30);
+    box-shadow: var(--shadow-dialog);
     animation: skp-prompt-pop .16s ease-out;
 }
 @keyframes skp-prompt-pop {
@@ -1441,10 +1437,9 @@ body.lightbox-open .skp-prompt .sk-btn--primary:hover {
     flex-direction: column;
     max-height: min(440px, 62vh);
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--radius-md);
     background: var(--surface);
-    box-shadow: 0 12px 36px rgba(17, 17, 19, .14),
-                0 2px 8px rgba(17, 17, 19, .06);
+    box-shadow: var(--shadow-float);
     overflow: hidden;
     font-size: 11px;
 }
@@ -1643,7 +1638,7 @@ body.lightbox-open .skp-prompt .sk-btn--primary:hover {
 .chat-skill-pop__id {
     font-size: 9.5px;
     color: var(--faint);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2121,7 +2116,7 @@ body.lightbox-open .skp-prompt .sk-btn--primary:hover {
 }
 .skd__textarea { resize: vertical; min-height: 76px; }
 .skd__textarea--code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 11.5px;
     line-height: 1.65;
     min-height: 220px;
@@ -2158,7 +2153,7 @@ body.lightbox-open .skp-prompt .sk-btn--primary:hover {
     border-radius: 7px;
     background: transparent;
     color: var(--text);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 11px;
     padding: 5px 7px;
     cursor: pointer;
@@ -2417,7 +2412,7 @@ body.lightbox-open .skp-prompt .sk-btn--primary:hover {
     white-space: nowrap;
 }
 .ske__id {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--faint);
     overflow: hidden;
@@ -2471,8 +2466,7 @@ body.lightbox-open .skp-prompt .sk-btn--primary:hover {
     background: var(--surface);
     overflow: hidden;
     color: var(--text);
-    font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-                 'Microsoft YaHei', sans-serif;
+    font-family: var(--font-sans);
     /* The orange accent. ``--itu-orange`` is scoped to the composer, so
        the panel brings its own copy. */
     --skp-orange: #f59e0b;
@@ -2877,8 +2871,7 @@ body.lightbox-open .skp-prompt .sk-btn--primary:hover {
     box-shadow: 0 16px 40px -8px rgba(17, 17, 19, .22),
                 0 3px 10px rgba(17, 17, 19, .07);
     color: var(--text);
-    font-family: 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-                 'Microsoft YaHei', sans-serif;
+    font-family: var(--font-sans);
     animation: skce-rise .16s cubic-bezier(.2, .8, .3, 1);
 }
 .skce-menu.is-up { transform-origin: bottom right; }

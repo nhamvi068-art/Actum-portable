@@ -25,6 +25,11 @@ window.MagpieBatchCanvasParts.push(
         return api('/api/batch/canvases').then((data) => data.canvases || []);
     }
 
+    // 异步加载的递增序号 —— 切画布 / 快速连续重载时，迟到的旧响应
+    // 绝不能覆盖新画布的数据（cards / params / globalPrompt / pool）。
+    let canvasScrollInitialized = false;
+    let loadCanvasSeq = 0;
+
     /**
      * 加载一张画布。
      *
@@ -41,14 +46,16 @@ window.MagpieBatchCanvasParts.push(
      */
     function loadCanvas(canvasId, replaceParams) {
         if (!canvasId) return Promise.resolve(null);
-        // 换画布 / 首次加载 = 内容整个换了，应该回到顶部；同一张画布
-        // 里的重载（加卡、存参数……）保留滚动位置。
-        if (replaceParams || !State.canvasId
-            || String(canvasId) !== String(State.canvasId)) {
-            resetCanvasScroll();
-        }
+        const seq = ++loadCanvasSeq;
+        const requestedId = String(canvasId);
+        const isStale = () => seq !== loadCanvasSeq
+            || String(State.canvasId || '') !== requestedId;
+        // 同一张画布里的重载（加卡、生成完成、分发卡片……）要保留滚动；
+        // 只有换画布 / 首次加载才回到顶部。回顶要在拿到数据、确认
+        // 这次响应仍然有效之后登记，避免被别的异步重画提前消费掉。
         return api('/api/batch/canvases/' + encodeURIComponent(canvasId))
             .then((data) => {
+                if (isStale()) return null;
                 State.canvas = data.canvas || null;
                 State.cards = (State.canvas && State.canvas.cards) || [];
                 reindexCards();
@@ -106,6 +113,13 @@ window.MagpieBatchCanvasParts.push(
                 // 换成那个型号支持的那一套。画布自己存下来的值优先
                 // （那是用户在这块画布上定的默认值）。
                 applyModelParams(currentModel(), false);
+                if (replaceParams || !canvasScrollInitialized) {
+                    resetCanvasScroll(canvasId);
+                    canvasScrollInitialized = true;
+                }
+                // 同一帧里排着的全量重画在这里兑现，避免它带着旧
+                // 滚动位置（或换画布回顶标记）晚到一步把位置写乱。
+                flushRender();
                 render();
                 // 卡片的状态跟着队列走 —— 刷新页面后正在跑的那张卡
                 // 还是要显示进度卡，而不是退回「待生成」。
@@ -114,9 +128,12 @@ window.MagpieBatchCanvasParts.push(
             })
             // 目标项目跟着用户当前所在的项目走 —— 画布是持久的，
             // 但用户在哪个项目里工作，图就该落在那里。
-            .then(() => syncCanvasFolder())
-            // 池子单独拉 —— 它是画布和助手共用的那一份。
-            .then(() => loadPool());
+            .then((data) => {
+                if (isStale() || !data) return null;
+                return syncCanvasFolder()
+                    .then(() => loadPool(requestedId))
+                    .then(() => State.canvas);
+            });
     }
 
     /**
@@ -140,11 +157,14 @@ window.MagpieBatchCanvasParts.push(
      * 池子落库，所以刷新页面 / 换会话回来它都还在 —— 不然「自动绑定」
      * 每次刷新都要用户重来一遍。
      */
-    function loadPool() {
-        if (!State.canvasId) return Promise.resolve(null);
-        return api('/api/batch/canvases/' + encodeURIComponent(State.canvasId)
+    function loadPool(expectedCanvasId) {
+        const target = expectedCanvasId === undefined
+            ? State.canvasId : expectedCanvasId;
+        if (!target) return Promise.resolve(null);
+        return api('/api/batch/canvases/' + encodeURIComponent(target)
             + '/pool')
             .then((data) => {
+                if (String(State.canvasId || '') !== String(target)) return null;
                 if (data && data.pool) State.pool = data.pool;
                 scheduleRender();
                 // 拉回来的池子也要广播 —— 助手那边要照着它对齐引用
@@ -171,6 +191,10 @@ window.MagpieBatchCanvasParts.push(
      */
     let _poolSaveTimer = null;
     let _poolSavePending = [];
+    let _poolSaveSeq = 0;
+    let _poolSaveInFlight = false;
+    let _poolSaveTrailingNeeded = false;
+    let _poolSaveTrailingResolvers = [];
 
     function savePoolNow() {
         if (!State.canvasId) {
@@ -180,7 +204,18 @@ window.MagpieBatchCanvasParts.push(
                     console.warn('[magpie] 池子保存失败', err);
                 });
         }
-        return api('/api/batch/canvases/' + encodeURIComponent(State.canvasId)
+        const target = String(State.canvasId);
+        if (_poolSaveInFlight) {
+            // 上一次 PUT 还在飞 —— 排队等它落地再存当前快照，
+            // 避免两次 PUT 在服务端乱序、旧池子盖掉新池子。
+            _poolSaveTrailingNeeded = true;
+            return new Promise((resolve) => {
+                _poolSaveTrailingResolvers.push(resolve);
+            });
+        }
+        _poolSaveInFlight = true;
+        const seq = ++_poolSaveSeq;
+        return api('/api/batch/canvases/' + encodeURIComponent(target)
             + '/pool', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -188,18 +223,45 @@ window.MagpieBatchCanvasParts.push(
                 mainImageId: mainImageId(),
                 refs: poolRefs().map((ref) => ({
                     id: ref.id, code: ref.code, category: ref.category,
+                    slotType: ref.slotType || 'ref',
                     label: ref.label, selected: ref.selected !== false,
+                    group: ref.group || 0,
+                    isLastInGroup: !!ref.isLastInGroup,
                 })),
             }),
         }).then((data) => {
+            // 切走画布后迟到的回包不得写回当前画布的池子 / 广播。
+            if (String(State.canvasId || '') !== target
+                || seq !== _poolSaveSeq) return;
             if (data && data.pool) State.pool = data.pool;
             // 广播给助手侧 —— 它在批量模式下会跟着更新绑定。
             broadcastPool();
             scheduleRender();
         }).catch((err) => {
             console.warn('[magpie] 池子保存失败', err);
-            toast('参考图池没能存住', 'error');
+            if (String(State.canvasId || '') === target) {
+                toast('参考图池没能存住', 'error');
+            }
+        }).then(() => {
+            _poolSaveInFlight = false;
+            if (_poolSaveTrailingNeeded) {
+                _poolSaveTrailingNeeded = false;
+                const resolvers = _poolSaveTrailingResolvers;
+                _poolSaveTrailingResolvers = [];
+                savePoolNow().then(() => resolvers.forEach((done) => done()));
+            }
         });
+    }
+
+    /** 放弃旧画布尚未发出的去抖保存（切画布 / 新建画布前调用）。 */
+    function cancelPendingPoolSave() {
+        if (_poolSaveTimer) {
+            window.clearTimeout(_poolSaveTimer);
+            _poolSaveTimer = null;
+        }
+        _poolSaveSeq += 1;
+        _poolSavePending.forEach((done) => done());
+        _poolSavePending = [];
     }
 
     function flushPoolSave() {
@@ -215,10 +277,18 @@ window.MagpieBatchCanvasParts.push(
         if (!State.canvasId) {
             return savePoolNow();
         }
+        const target = String(State.canvasId);
+        const flush = () => {
+            if (String(State.canvasId || '') !== target) {
+                cancelPendingPoolSave();
+                return Promise.resolve();
+            }
+            return flushPoolSave();
+        };
         if (_poolSaveTimer) {
             // 窗内再次调用 —— 只合并，不立刻发。
             window.clearTimeout(_poolSaveTimer);
-            _poolSaveTimer = window.setTimeout(flushPoolSave, 400);
+            _poolSaveTimer = window.setTimeout(flush, 400);
             return new Promise((resolve) => {
                 _poolSavePending.push(resolve);
             });
@@ -227,7 +297,7 @@ window.MagpieBatchCanvasParts.push(
         const promise = savePoolNow();
         _poolSaveTimer = window.setTimeout(() => {
             _poolSaveTimer = null;
-            if (_poolSavePending.length) flushPoolSave();
+            if (_poolSavePending.length) flush();
         }, 400);
         return promise;
     }
@@ -266,7 +336,7 @@ window.MagpieBatchCanvasParts.push(
             State.canvasId = data.canvas.id;
             State.canvas = data.canvas;
             // 新建的画布是空的 —— 界面该从顶部开始。
-            resetCanvasScroll();
+            resetCanvasScroll(State.canvasId);
             if (window.MagpieUiState) {
                 window.MagpieUiState.write('batch.canvasId', State.canvasId);
             }

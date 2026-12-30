@@ -142,7 +142,7 @@ def list_canvases(db):
         # 出了多少张图 —— **数结果子表**，不是数「有主结果的卡」。
         # 一张卡出 4 张图算 4 张，不是 1 张。老卡片（子表里没有行）
         # 仍然按卡片自己的 ``result_image_id`` 算。
-        "       (SELECT COUNT(*) FROM batch_canvas_card_results r"
+        "       (SELECT COUNT(DISTINCT r.image_id) FROM batch_canvas_card_results r"
         "         JOIN batch_canvas_cards k ON k.id = r.card_id"
         "         WHERE k.canvas_id=c.id AND r.image_id IS NOT NULL)"
         "       + (SELECT COUNT(*) FROM batch_canvas_cards k"
@@ -325,6 +325,13 @@ def update_canvas_params(db, canvas_id, params):
     merged = _params(row[0])
     if isinstance(params, dict):
         merged.update(params)
+    # count 在写入时钳制（1–10，与生成时 MAX_CARD_OUTPUTS 一致）——
+    # 否则前端确认框可能显示 100、实际只提 10 张。
+    if "count" in merged:
+        try:
+            merged["count"] = max(1, min(int(merged["count"]), 10))
+        except (TypeError, ValueError):
+            merged["count"] = 1
     db.conn.execute(
         "UPDATE batch_canvases SET params_json=? WHERE id=?",
         (json.dumps(merged, ensure_ascii=False), canvas_id))
@@ -664,7 +671,7 @@ def record_card_result(db, card_id, task_id, image_id=None, status=None,
     if not task:
         return None
     row = db.conn.execute(
-        "SELECT id, slot FROM batch_canvas_card_results"
+        "SELECT id, slot, image_id, status FROM batch_canvas_card_results"
         " WHERE card_id=? AND task_id=?",
         (card_id, task)).fetchone()
     has_error = "error" in _card_result_columns(db)
@@ -672,6 +679,25 @@ def record_card_result(db, card_id, task_id, image_id=None, status=None,
     if row:
         if slot is None:
             slot = row[1]
+        # ── 状态机合并：迟到的上报不能把终态冲回去 ──
+        # 前端每秒同步一次，双标签页 / 事件乱序时合法的重复上报会
+        # 带着 generating + imageId=None 再来一遍。无条件覆盖会把
+        # 已完成的结果抹成 NULL，卡片永久停在「生成中」。
+        existing_image = row[2]
+        existing_status = row[3] or ""
+        merged_image = image_id if image_id is not None else existing_image
+        merged_status = status or existing_status or STATUS_GENERATING
+        if existing_status == STATUS_COMPLETED:
+            # 完成是终态：状态保持 completed，已有图不被清空 / 换掉。
+            merged_status = STATUS_COMPLETED
+            if existing_image is not None:
+                merged_image = existing_image
+        elif existing_status == STATUS_FAILED and merged_status not in (
+                STATUS_COMPLETED,):
+            # 失败也是终态，除非迟到的是「完成」（已出图为准）。
+            merged_status = STATUS_FAILED
+            if existing_image is not None:
+                merged_image = existing_image
         if has_error:
             # 空 error 不抹掉已落库的失败原因（前端每秒重复上报时
             # 任务.error 可能时有时无）。
@@ -679,12 +705,12 @@ def record_card_result(db, card_id, task_id, image_id=None, status=None,
                 "UPDATE batch_canvas_card_results SET image_id=?, status=?,"
                 " slot=?, error=COALESCE(NULLIF(?, ''), error)"
                 " WHERE id=?",
-                (image_id, status, slot, error_text, row[0]))
+                (merged_image, merged_status, slot, error_text, row[0]))
         else:
             db.conn.execute(
                 "UPDATE batch_canvas_card_results SET image_id=?, status=?, slot=?"
                 " WHERE id=?",
-                (image_id, status, slot, row[0]))
+                (merged_image, merged_status, slot, row[0]))
     else:
         if slot is None:
             used = db.conn.execute(
@@ -886,47 +912,64 @@ def update_card(db, card_id, **fields):
     card = get_card(db, card_id)
     if not card:
         return None
-    columns = {
-        "title": card["title"], "prompt": card["prompt"],
-        "model": card["model"],
-        "params_json": json.dumps(card["params"], ensure_ascii=False),
-        "overrides_json": json.dumps(card["overrides"], ensure_ascii=False),
-        "main_image_id": card["mainImageId"],
-        "ref_image_id": card["refImageId"],
-        "task_id": card["taskId"], "status": card["status"],
-        "result_image_id": card.get("resultImageId"),
-        "detached": 1 if card.get("detached") else 0,
-    }
-    for key in ("title", "prompt", "model", "status"):
+    # ── 只更新调用方明确给的字段（增量更新）──
+    # 以前读整行再回写全部 11 列：并发 PATCH（防抖保存 + 状态同步、
+    # 双标签页）会互相覆盖无关字段，造成丢更新。
+    sets = []
+    values = []
+
+    def _set_text(key, column):
         if key in fields and fields[key] is not None:
-            columns[key] = fields[key]
-    if "params" in fields and isinstance(fields["params"], dict):
-        columns["params_json"] = json.dumps(fields["params"], ensure_ascii=False)
-    if "overrides" in fields and isinstance(fields["overrides"], dict):
-        columns["overrides_json"] = json.dumps(
-            fields["overrides"], ensure_ascii=False)
+            if not isinstance(fields[key], str):
+                raise ValueError("%s 必须是字符串" % key)
+            sets.append(column + "=?")
+            values.append(fields[key])
+
+    _set_text("title", "title")
+    _set_text("prompt", "prompt")
+    _set_text("model", "model")
+    _set_text("status", "status")
+    for key, column in (("params", "params_json"),
+                        ("overrides", "overrides_json")):
+        if key in fields:
+            if not isinstance(fields[key], dict):
+                raise ValueError("%s 必须是对象" % key)
+            sets.append(column + "=?")
+            values.append(json.dumps(fields[key], ensure_ascii=False))
     if "mainImageId" in fields:
-        columns["main_image_id"] = fields["mainImageId"]
+        value = fields["mainImageId"]
+        if value is not None and not isinstance(value, int):
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                raise ValueError("mainImageId 必须是整数")
+        sets.append("main_image_id=?")
+        values.append(value)
     if "refImageId" in fields:
-        columns["ref_image_id"] = fields["refImageId"]
+        value = fields["refImageId"]
+        if value is not None and not isinstance(value, int):
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                raise ValueError("refImageId 必须是整数")
+        sets.append("ref_image_id=?")
+        values.append(value)
     if "taskId" in fields:
-        columns["task_id"] = fields["taskId"] or ""
+        sets.append("task_id=?")
+        values.append(str(fields["taskId"] or ""))
     if "resultImageId" in fields:
-        columns["result_image_id"] = fields["resultImageId"]
+        sets.append("result_image_id=?")
+        values.append(fields["resultImageId"])
     # 「已独立微调」标记 —— 用户在这张卡上亲手改过的时候置 1。
     if "detached" in fields:
-        columns["detached"] = 1 if fields["detached"] else 0
+        sets.append("detached=?")
+        values.append(1 if fields["detached"] else 0)
 
-    db.conn.execute(
-        "UPDATE batch_canvas_cards SET title=?, prompt=?, model=?,"
-        " params_json=?, overrides_json=?, main_image_id=?, ref_image_id=?,"
-        " task_id=?, status=?, result_image_id=?, detached=? WHERE id=?",
-        (columns["title"], columns["prompt"], columns["model"],
-         columns["params_json"], columns["overrides_json"],
-         columns["main_image_id"], columns["ref_image_id"],
-         columns["task_id"], columns["status"],
-         columns["result_image_id"], columns["detached"], card_id))
-    db.conn.commit()
+    if sets:
+        db.conn.execute(
+            "UPDATE batch_canvas_cards SET " + ", ".join(sets) + " WHERE id=?",
+            tuple(values) + (card_id,))
+        db.conn.commit()
     _touch(db, card["canvasId"])
     # 提示词改了 —— 画布的名字可能也该跟着变（第一次拿到提示词的
     # 时候往往就是用户在改这张卡的提示词）。
@@ -1115,6 +1158,10 @@ def restore_card(db, card_id, snapshot=None, slot=None):
     """
     card = get_card(db, card_id)
     if card:
+        # 快照画布若与原卡归属不一致 —— 不跨画布覆写。
+        if isinstance(snapshot, dict) and snapshot.get("canvasId"):
+            if str(snapshot["canvasId"]) != str(card["canvasId"]):
+                return None
         # 卡片还在库里（没被删掉）—— 直接按请求更新它。
         fields = {}
         if isinstance(snapshot, dict):
@@ -1137,14 +1184,21 @@ def restore_card(db, card_id, snapshot=None, slot=None):
                 fields["status"] = snapshot["status"]
             if "detached" in snapshot:
                 fields["detached"] = bool(snapshot.get("detached"))
-        if slot is not None:
-            db.conn.execute(
-                "UPDATE batch_canvas_cards SET slot=? WHERE id=?",
-                (int(slot), card_id))
         if fields:
             update_card(db, card_id, **fields)
         else:
             _touch(db, card["canvasId"])
+        if slot is not None:
+            # 走 reorder_cards 归一化 —— 直接写 slot 会与现有卡撞位。
+            try:
+                position = max(1, int(slot))
+            except (TypeError, ValueError):
+                position = 1
+            others = [item["id"] for item in list_cards(db, card["canvasId"])
+                      if item["id"] != card_id]
+            index = min(position - 1, len(others))
+            others.insert(index, card_id)
+            reorder_cards(db, card["canvasId"], others)
         # 全局提示词版本不在 ``update_card`` 的字段表里 —— 单独写。
         if isinstance(snapshot, dict) and snapshot.get("globalPrompt") is not None:
             db.conn.execute(
@@ -1245,41 +1299,59 @@ def replace_cards(db, canvas_id, cards):
         (canvas_id,)).fetchone()
     applied_prompt = str(applied[0] or "").strip() if applied else ""
 
-    # 结果子表先删 —— 卡片没了，挂在它下面的结果就是孤儿。
-    db.conn.execute(
-        "DELETE FROM batch_canvas_card_results WHERE card_id IN"
-        " (SELECT id FROM batch_canvas_cards WHERE canvas_id=?)",
-        (canvas_id,))
-    db.conn.execute("DELETE FROM batch_canvas_cards WHERE canvas_id=?",
-                    (canvas_id,))
-    for index, item in enumerate(cards or []):
-        card_id = "card-" + uuid.uuid4().hex[:12]
-        body = str(item.get("prompt") or "")
-        if applied_prompt:
-            body = ((body + "\n\n" + applied_prompt).strip()
-                    if body else applied_prompt)
-        params = dict(item.get("params") or {})
-        # 卡片顶层可能带一份 ``refs`` —— 那是「这张卡绑定了哪些图」。
-        #
-        # 不合并的话这份引用表就**丢了** —— 助手分发那条路
-        # （``/cards/replace``）正是把引用表放在顶层的，而
-        # ``params.refs`` 才是生成时真正发给模型的东西。丢了它，
-        # 生成的提示词里那些 [图3]、[图4] 标记就静默消失。
-        top_refs = item.get("refs")
-        if isinstance(top_refs, list) and top_refs:
-            params.setdefault("refs", [dict(r) for r in top_refs
-                                       if isinstance(r, dict)])
+    # 先把入参全部校验完再删旧卡 —— 非 dict 元素 / 非 dict params
+    # 直接抛 ValueError 由路由转 400，绝不能删了一半才报错。
+    prepared = []
+    for item in (cards or []):
+        if not isinstance(item, dict):
+            raise ValueError("卡片必须是对象")
+        if item.get("params") is not None and not isinstance(item.get("params"), dict):
+            raise ValueError("params 必须是对象")
+        if item.get("overrides") is not None and not isinstance(item.get("overrides"), dict):
+            raise ValueError("overrides 必须是对象")
+        prepared.append(item)
+
+    try:
+        # 结果子表先删 —— 卡片没了，挂在它下面的结果就是孤儿。
         db.conn.execute(
-            "INSERT INTO batch_canvas_cards"
-            "(id, canvas_id, slot, title, prompt, model, params_json,"
-            " overrides_json, main_image_id, ref_image_id, status, global_prompt)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            (card_id, canvas_id, index + 1, item.get("title") or "",
-             body, item.get("model") or "",
-             json.dumps(params, ensure_ascii=False),
-             json.dumps(item.get("overrides") or {}, ensure_ascii=False),
-             item.get("mainImageId"), item.get("refImageId"),
-             STATUS_READY, applied_prompt))
+            "DELETE FROM batch_canvas_card_results WHERE card_id IN"
+            " (SELECT id FROM batch_canvas_cards WHERE canvas_id=?)",
+            (canvas_id,))
+        db.conn.execute("DELETE FROM batch_canvas_cards WHERE canvas_id=?",
+                        (canvas_id,))
+        for index, item in enumerate(prepared):
+            card_id = "card-" + uuid.uuid4().hex[:12]
+            body = str(item.get("prompt") or "")
+            if applied_prompt:
+                body = ((body + "\n\n" + applied_prompt).strip()
+                        if body else applied_prompt)
+            _raw_params = item.get("params")
+            params = dict(_raw_params) if isinstance(_raw_params, dict) else {}
+            # 卡片顶层可能带一份 ``refs`` —— 那是「这张卡绑定了哪些图」。
+            #
+            # 不合并的话这份引用表就**丢了** —— 助手分发那条路
+            # （``/cards/replace``）正是把引用表放在顶层的，而
+            # ``params.refs`` 才是生成时真正发给模型的东西。丢了它，
+            # 生成的提示词里那些 [图3]、[图4] 标记就静默消失。
+            top_refs = item.get("refs")
+            if isinstance(top_refs, list) and top_refs:
+                params.setdefault("refs", [dict(r) for r in top_refs
+                                           if isinstance(r, dict)])
+            db.conn.execute(
+                "INSERT INTO batch_canvas_cards"
+                "(id, canvas_id, slot, title, prompt, model, params_json,"
+                " overrides_json, main_image_id, ref_image_id, status, global_prompt)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (card_id, canvas_id, index + 1, item.get("title") or "",
+                 body, item.get("model") or "",
+                 json.dumps(params, ensure_ascii=False),
+                 json.dumps(item.get("overrides") or {}, ensure_ascii=False),
+                 item.get("mainImageId"), item.get("refImageId"),
+                 STATUS_READY, applied_prompt))
+    except Exception:
+        # 任一环失败整批回滚 —— 不能留删除一半的半成品在事务里。
+        db.conn.rollback()
+        raise
     db.conn.commit()
     _touch(db, canvas_id)
     # 整批卡片进来了 —— 画布该有个像样的名字。
@@ -1423,7 +1495,8 @@ def append_cards(db, canvas_id, cards):
         if applied_prompt:
             body = ((body + "\n\n" + applied_prompt).strip()
                     if body else applied_prompt)
-        params = dict(item.get("params") or {})
+        _raw_params = item.get("params")
+        params = dict(_raw_params) if isinstance(_raw_params, dict) else {}
         top_refs = item.get("refs")
         if isinstance(top_refs, list) and top_refs:
             params.setdefault("refs", [dict(r) for r in top_refs
@@ -1463,14 +1536,14 @@ def get_pool(db, canvas_id):
         "SELECT main_image_id FROM batch_canvases WHERE id=?",
         (canvas_id,)).fetchone()
     rows = db.conn.execute(
-        "SELECT image_id, code, category, label, group_index,"
+        "SELECT image_id, code, category, slot_type, label, group_index,"
         "       is_last_in_group, selected "
         "FROM batch_canvas_refs WHERE canvas_id=? ORDER BY slot ASC",
         (canvas_id,)).fetchall()
     refs = [{
         "id": r[0], "code": r[1] or "", "category": r[2] or "",
-        "label": r[3] or "", "group": r[4] or 0,
-        "isLastInGroup": bool(r[5]), "selected": bool(r[6]),
+        "slotType": r[3] or "ref", "label": r[4] or "", "group": r[5] or 0,
+        "isLastInGroup": bool(r[6]), "selected": bool(r[7]),
     } for r in rows]
     return {"mainImageId": row[0] if row else None, "refs": refs}
 
@@ -1486,26 +1559,42 @@ def save_pool(db, canvas_id, main_image_id=None, refs=None):
     内容」。切换画布时前端会先存一次池子，要是这里刷新了时间
     戳，用户每选中一张画布它就顶到历史列表第一位。
     """
-    db.conn.execute("DELETE FROM batch_canvas_refs WHERE canvas_id=?",
-                    (canvas_id,))
-    for index, ref in enumerate(refs or []):
-        if not isinstance(ref, dict):
-            continue
-        try:
-            image_id = int(ref.get("id"))
-        except (TypeError, ValueError):
-            continue
+    try:
+        db.conn.execute("DELETE FROM batch_canvas_refs WHERE canvas_id=?",
+                        (canvas_id,))
+        for index, ref in enumerate(refs or []):
+            if not isinstance(ref, dict):
+                continue
+            try:
+                image_id = int(ref.get("id"))
+            except (TypeError, ValueError):
+                continue
+            try:
+                group_index = int(ref.get("group") or 0)
+            except (TypeError, ValueError):
+                group_index = 0
+            db.conn.execute(
+                "INSERT INTO batch_canvas_refs"
+                "(canvas_id, slot, image_id, code, category, slot_type, label,"
+                " group_index, is_last_in_group, selected)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (canvas_id, index + 1, image_id,
+                 str(ref.get("code") or ""), str(ref.get("category") or ""),
+                 str(ref.get("slotType") or "ref"),
+                 str(ref.get("label") or ""), group_index,
+                 1 if ref.get("isLastInGroup") else 0,
+                 0 if ref.get("selected") is False else 1))
+        normalized_main = main_image_id
+        if normalized_main is not None:
+            try:
+                normalized_main = int(normalized_main)
+            except (TypeError, ValueError):
+                normalized_main = None
         db.conn.execute(
-            "INSERT INTO batch_canvas_refs"
-            "(canvas_id, slot, image_id, code, category, label, group_index,"
-            " is_last_in_group, selected) VALUES(?,?,?,?,?,?,?,?,?)",
-            (canvas_id, index + 1, image_id,
-             ref.get("code") or "", ref.get("category") or "",
-             ref.get("label") or "", int(ref.get("group") or 0),
-             1 if ref.get("isLastInGroup") else 0,
-             0 if ref.get("selected") is False else 1))
-    db.conn.execute(
-        "UPDATE batch_canvases SET main_image_id=? WHERE id=?",
-        (main_image_id, canvas_id))
+            "UPDATE batch_canvases SET main_image_id=? WHERE id=?",
+            (normalized_main, canvas_id))
+    except Exception:
+        db.conn.rollback()
+        raise
     db.conn.commit()
     return get_pool(db, canvas_id)

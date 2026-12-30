@@ -4,21 +4,17 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    overflow-y: auto;
-    /* 画布是 #appMain 的 flex 子项：``flex-grow: 1`` 会让它一直长到
-       把 ``100vh`` 填满，``scrollHeight === clientHeight``，自己永远
-       不滚 —— 滚动全落到 #appMain 上（而 #appMain 的原生滚动条被
-       藏掉，自绘滚动条按约定只认 .batch-canvas）。
-       所以这里**不要** grow：``flex: 0 1 auto`` 按内容定高、可收缩，
-       配一个比视口略小（留出顶栏）的高度上限，让画布自己成为滚动
-       容器；卡片少时不会平白多出一截空白。 */
-    flex: 0 1 auto;
+    /* 画布是 #appMain 的 flex 子项：顶栏（.header）占掉约 87px，
+       这里用 ``flex: 1 1 0`` 精确吃掉剩下的全部视口高度，底边贴住
+       窗口底部，不再露出 .app-main 的白底形成「截断卡片的白条」，
+       也不用写死 ``100vh - 180px`` 这种与真实顶栏高度脱节的魔法数。
+       ``min-height: 0`` 允许 flex 子项收缩，画布自己成为滚动容器
+       （scrollHeight > clientHeight），滚动不会跑到 #appMain 上；
+       自绘滚动条与滚动位置恢复也都认 #batchCanvas。 */
+    flex: 1 1 0;
     min-height: 0;
-    max-height: calc(100vh - 180px);
-    overflow-y: scroll;
-    scrollbar-width: none;
-}
-.batch-canvas::-webkit-scrollbar { width: 0; height: 0; display: none; }
+    overflow-y: auto;
+    }
 
 .bc-toolbar {
     display: flex;
@@ -50,7 +46,7 @@
  * 平时是低调的灰；**待确认**时（点了第一下）才变红 ——
  * 这样用户一眼就知道「这一下还没删，得再点一次」。 */
 .bc-btn--danger-ghost { color: #94a3b8; }
-.bc-btn--danger-ghost:hover { color: #dc2626; border-color: #fca5a5; }
+.bc-btn--danger-ghost:hover { color: var(--danger); border-color: #fca5a5; }
 .bc-btn--danger-ghost.is-armed {
     color: #b91c1c; border-color: #ef4444; border-style: solid;
     background: #fef2f2; font-weight: 700;
@@ -123,14 +119,14 @@
 /* 挑图弹层 */
 .bc-picker-backdrop {
     position: fixed; inset: 0; z-index: 9000;
-    background: rgba(15, 23, 42, .45);
+    background: rgba(17, 17, 19, .36);
     display: flex; align-items: center; justify-content: center;
 }
 .bc-picker {
     width: min(720px, 92vw); max-height: 78vh;
     background: #fff; border-radius: 16px;
     display: flex; flex-direction: column; overflow: hidden;
-    box-shadow: 0 24px 60px rgba(15, 23, 42, .3);
+    box-shadow: var(--shadow-dialog);
 }
 .bc-picker-head {
     display: flex; align-items: center; gap: 10px;
@@ -291,8 +287,8 @@
 }
 .bc-prompt-mode:hover { color: #334155; }
 .bc-prompt-mode--on {
-    background: #fff; color: #0f172a;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, .10);
+    background: #fff; color: var(--ink);
+    box-shadow: var(--shadow-card);
 }
 
 /* 「改了但还没套用」—— 界面得说出来，不然用户以为下面的卡片
@@ -325,7 +321,7 @@
 .bc-sync-pill {
     display: inline-flex; align-items: center; gap: 4px;
     font-size: 11px; line-height: 1.5; white-space: nowrap;
-    border-radius: 999px; padding: 2px 9px;
+    border-radius: var(--radius-pill); padding: 2px 9px;
     border: 1px solid transparent;
     cursor: default;
 }
@@ -347,7 +343,7 @@
     border: 1px solid var(--line, #e2e8f0); border-radius: 10px;
     padding: 8px 10px; font-size: 12px; line-height: 1.6;
     background: #fff; resize: vertical; min-height: 60px;
-    font-family: inherit; color: #0f172a;
+    font-family: inherit; color: var(--ink);
 }
 .bc-prompt-textarea:focus {
     outline: none; border-color: #a78bfa;
@@ -382,14 +378,14 @@
 }
 .bc-switch input { position: absolute; opacity: 0; pointer-events: none; }
 .bc-switch__track {
-    width: 26px; height: 15px; border-radius: 999px;
+    width: 26px; height: 15px; border-radius: var(--radius-pill);
     background: #cbd5e1; position: relative; transition: background .15s;
     flex-shrink: 0;
 }
 .bc-switch__thumb {
     position: absolute; top: 2px; left: 2px;
     width: 11px; height: 11px; border-radius: 50%;
-    background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .25);
+    background: #fff; box-shadow: 0 1px 2px rgba(17, 17, 19, .25);
     transition: transform .15s;
 }
 .bc-switch input:checked + .bc-switch__track { background: #6d28d9; }
@@ -435,7 +431,7 @@
     background: #fff;
     border: 1px solid #e2e8f0;
     border-radius: 10px;
-    box-shadow: 0 12px 28px -8px rgba(15, 23, 42, .18);
+    box-shadow: var(--shadow-float);
 }
 .bc-pool-more.is-open .bc-pool-more__menu { display: flex; }
 .bc-pool-more__menu .bc-btn { justify-content: flex-start; text-align: left; }
@@ -454,6 +450,180 @@
     from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
 }
+
+/* 画布内 Skill 直通车 —— 与图库助手共用 Skill 库和文本模型 */
+.bc-skill-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: 0 0 8px; padding: 7px 9px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px;
+}
+/* 触发按钮沿用图库助手输入栏的 chat-skill-btn，右边多一个当前技能名。 */
+.bc-skill-btn.chat-skill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+}
+.bc-skill-btn.chat-skill-btn:hover {
+    background: var(--surface-pill);
+    border-color: var(--subtle);
+}
+.bc-skill-btn.chat-skill-btn.is-active {
+    background: var(--surface-pill);
+    border-color: var(--border);
+}
+.bc-skill-btn.chat-skill-btn:disabled { opacity: .6; cursor: default; }
+.bc-skill-btn__name {
+    max-width: 154px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-skill-btn__caret { font-size: 9px; color: var(--subtle); }
+.bc-skill-btn .chat-skill-btn__badge {
+    position: static;
+    box-shadow: none;
+    flex: 0 0 auto;
+}
+.bc-skill-bar__model {
+    font-size: 11px; color: #64748b; margin-right: auto;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    max-width: 240px;
+}
+.bc-skill-stop { font-size: 11px; padding: 3px 10px; }
+/* Skill 专用的对话式补充要求输入栏 —— 与全局提示词分开存 */
+/* Skill 输入栏上方的「将随消息发给 AI 的图片」条 —— 与 skillGenerate 同源 */
+.bc-skill-refs {
+    margin: 0 0 8px; padding: 7px 8px;
+    border: 1px dashed #c4b5fd; border-radius: 8px;
+    background: var(--surface-soft, #faf5ff);
+}
+.bc-skill-refs__head {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
+}
+.bc-skill-refs__label {
+    font-size: 10.5px; font-weight: 600; color: #6d28d9;
+}
+.bc-skill-refs__count {
+    font-size: 10px; color: #7c3aed;
+    background: #ede9fe; border-radius: 999px; padding: 1px 7px;
+}
+.bc-skill-refs__empty {
+    display: block; margin-top: 3px;
+    font-size: 10.5px; color: var(--muted, #64748b);
+}
+.bc-skill-refs__list {
+    display: flex; flex-wrap: wrap; gap: 6px;
+}
+.bc-skill-refs__chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 7px 2px 2px;
+    border: 1px solid var(--border, #e2e8f0); border-radius: 7px;
+    background: var(--surface, #fff); cursor: pointer;
+    max-width: 150px;
+}
+.bc-skill-refs__chip:hover { border-color: #a78bfa; }
+.bc-skill-refs__chip--main { border-color: #ddd6fe; background: #faf5ff; }
+.bc-skill-refs__thumb {
+    width: 26px; height: 26px; border-radius: 5px;
+    object-fit: cover; flex: 0 0 auto; background: #f1f5f9;
+}
+.bc-skill-refs__meta {
+    display: flex; flex-direction: column; min-width: 0; line-height: 1.2;
+}
+.bc-skill-refs__code {
+    font-size: 9.5px; font-weight: 600; color: var(--ink, #111113);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-skill-refs__cat {
+    font-size: 9px; color: var(--muted, #64748b);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-skill-composer {
+    margin: 0 0 8px; padding: 8px 9px;
+    border: 1px solid var(--border, #e2e8f0); border-radius: 9px;
+    background: var(--surface, #fff);
+}
+.bc-skill-composer__input {
+    width: 100%; box-sizing: border-box; display: block;
+    min-height: 46px; resize: vertical;
+    border: 1px solid var(--border, #e2e8f0); border-radius: 8px;
+    padding: 7px 9px; font-family: inherit; font-size: 11.5px;
+    line-height: 1.55; color: var(--ink, #111113);
+    background: var(--surface-soft, #f8fafc);
+}
+.bc-skill-composer__input:focus {
+    outline: none; background: var(--surface, #fff);
+    border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167, 139, 250, .14);
+}
+.bc-skill-composer__input::placeholder { color: var(--subtle, #a1a1aa); }
+.bc-skill-composer__input:disabled { opacity: .6; }
+.bc-skill-composer__foot {
+    display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+    margin-top: 6px;
+}
+.bc-skill-composer__hint {
+    margin-right: auto; font-size: 10.5px; color: var(--muted, #64748b);
+}
+.bc-skill-stream {
+    margin: 0 0 8px; border: 1px solid #dbeafe; background: #f8fbff;
+    border-radius: 9px; overflow: hidden;
+}
+.bc-skill-stream__head {
+    display: flex; align-items: center; gap: 7px;
+    width: 100%; border: none; background: transparent; cursor: pointer;
+    padding: 6px 9px; font: inherit; font-size: 11px; font-weight: 700;
+    color: #1d4ed8; text-align: left;
+}
+.bc-skill-stream__dot {
+    width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%;
+    background: #93c5fd;
+}
+.bc-skill-stream__dot.is-running {
+    background: #2563eb;
+    animation: chat-breathe 1.4s ease-in-out infinite;
+}
+.bc-skill-stream__label {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.bc-skill-stream__head.is-live .bc-skill-stream__label {
+    background: linear-gradient(
+        100deg,
+        currentColor 0%,
+        currentColor 38%,
+        color-mix(in srgb, currentColor 35%, transparent) 50%,
+        currentColor 62%,
+        currentColor 100%
+    );
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: chat-shimmer 1.8s linear infinite;
+}
+.bc-skill-stream__elapsed {
+    margin-right: auto; font-size: 10px; font-weight: 500;
+    color: #64748b; font-variant-numeric: tabular-nums;
+}
+.bc-skill-stream__arrow { font-size: 10px; color: #64748b; }
+.bc-skill-stream__body {
+    max-height: 170px; overflow: auto; padding: 0 9px 8px;
+    font-size: 11px; line-height: 1.55; color: #334155;
+    white-space: pre-wrap; word-break: break-word;
+}
+.bc-skill-stream__thinking { color: #64748b; }
+.bc-skill-stream__preview {
+    margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cbd5e1;
+}
+.bc-skill-stream__preview:empty { display: none; }
 
 /* 隐藏的锚点 —— 「从图库选主图」这类入口从界面里搬走了，
    但 id 还得留着（助手那边跳回来时要用）。 */
@@ -492,7 +662,7 @@
 }
 .bc-filter-chip {
     border: 1px solid #e2e8f0; background: #fff; color: #64748b;
-    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; padding: 2px 8px; border-radius: var(--radius-pill);
     cursor: pointer; white-space: nowrap;
 }
 .bc-filter-chip:hover { border-color: #a78bfa; color: #7c3aed; }
@@ -500,7 +670,7 @@
     background: #7c3aed; border-color: #7c3aed; color: #fff; font-weight: 700;
 }
 .bc-filter-search {
-    border: 1px solid #e2e8f0; border-radius: 999px; padding: 2px 10px;
+    border: 1px solid #e2e8f0; border-radius: var(--radius-pill); padding: 2px 10px;
     font-size: 11px; color: #1f2937; min-width: 130px; max-width: 220px;
     margin-left: 4px;
 }
@@ -530,7 +700,6 @@
     font-size: 11px; color: #92400e;
 }
 
-
 /* 参考图池 */
 .bc-refpool {
     border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; padding: 12px;
@@ -550,7 +719,7 @@
 .bc-pool-formula {
     display: inline-flex; align-items: center; gap: 6px;
     font-size: 11px; font-weight: 600;
-    padding: 3px 10px; border-radius: 999px;
+    padding: 3px 10px; border-radius: var(--radius-pill);
     background: #f5f3ff; border: 1px solid #ddd6fe; color: #5b21b6;
     white-space: nowrap;
 }
@@ -691,10 +860,165 @@
     background: #faf5ff;
 }
 
+/* 固定槽位矩阵 —— 一横排四列（四视图 / 人物 / 调性图 / 卖点图），
+   每列头是本列的步骤徽章、数量、必填/可选提示；列内缩略卡横向排布，
+   多出来的往右滚，整块高度固定，不往下堆行。
+   沿用旧 .bc-ref 视觉基调，不覆盖卡片选择器用的旧规则。 */
+.bc-refpool-body--slots {
+    display: flex; flex-direction: column; gap: 8px;
+    overflow-x: visible;
+}
+.bc-slot-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    align-items: stretch;
+}
+@media (max-width: 980px) {
+    .bc-slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+    .bc-slot-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.bc-slot-row {
+    display: flex; flex-direction: column; gap: 6px;
+    min-width: 0; padding: 8px;
+    border: 1px solid #e2e8f0; border-radius: 10px; background: #fcfdff;
+}
+.bc-slot-row--fourView { border-color: #ddd6fe; background: #faf5ff; }
+.bc-slot-row--person { border-color: #fde68a; }
+.bc-slot-row--mood { border-color: #99f6e4; }
+.bc-slot-row--sellingPoint { border-color: #c7d2fe; }
+.bc-slot-row__head {
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: 4px; min-width: 0;
+}
+.bc-slot-row__step {
+    font-size: 10px; font-weight: 700; color: #fff;
+    background: #18181b; border-radius: 5px; padding: 2px 6px;
+    white-space: nowrap;
+}
+.bc-slot-row__step--fourView { background: #7c3aed; }
+.bc-slot-row__step--person { background: #d97706; }
+.bc-slot-row__step--mood { background: #0d9488; }
+.bc-slot-row__step--sellingPoint { background: #4f46e5; }
+.bc-slot-row__step--legacy { background: #64748b; }
+.bc-slot-row__count {
+    font-size: 10px; font-weight: 700; border-radius: 999px;
+    padding: 1px 6px; background: #f1f5f9; color: #475569;
+}
+.bc-slot-row__count--person { background: #fef3c7; color: #b45309; }
+.bc-slot-row__count--mood { background: #ccfbf1; color: #0f766e; }
+.bc-slot-row__count--sellingPoint { background: #e0e7ff; color: #4338ca; }
+.bc-slot-row__req {
+    font-size: 10px; font-weight: 700; border-radius: 999px;
+    padding: 1px 6px; background: #ffe4e6; color: #be123c;
+}
+.bc-slot-row__hint { font-size: 10px; color: #94a3b8; width: 100%; }
+.bc-slot-row__hint--required { color: #e11d48; font-weight: 600; }
+.bc-slot-row__cells {
+    display: flex; flex-wrap: nowrap; align-items: stretch;
+    gap: 6px; flex: 1; min-width: 0;
+    overflow-x: auto; padding-bottom: 2px;
+    scrollbar-width: thin;
+}
+.bc-refpool-head__left {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.bc-refpool-summary { font-size: 11px; color: #64748b; }
+.bc-refpool-summary b { color: #18181b; }
+.bc-legacy-migrate { flex-shrink: 0; }
+
+.bc-slot-cell {
+    position: relative; width: 96px; min-height: 86px; flex-shrink: 0;
+    border: 1px solid #e2e8f0; border-radius: 8px; background: #fff;
+    padding: 4px; display: flex; flex-direction: column; gap: 3px;
+}
+.bc-slot-cell--fourView { border-color: #ddd6fe; background: #fff; }
+.bc-slot-cell--person { border-color: #fde68a; }
+.bc-slot-cell--mood { border-color: #99f6e4; }
+.bc-slot-cell--sellingPoint { border-color: #c7d2fe; }
+.bc-slot-cell--legacy, .bc-ref { border-color: #cbd5e1; }
+.bc-slot-cell.is-off { opacity: .55; }
+.bc-slot-cell__head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 2px; min-height: 15px;
+}
+.bc-slot-cell__badge {
+    font-size: 9px; font-weight: 700; color: #fff;
+    border-radius: 4px; padding: 1px 4px; line-height: 1.3;
+    white-space: nowrap;
+}
+.bc-slot-cell__badge--fourView { background: #7c3aed; }
+.bc-slot-cell__badge--person { background: #d97706; }
+.bc-slot-cell__badge--mood { background: #0d9488; }
+.bc-slot-cell__badge--sellingPoint { background: #4f46e5; }
+.bc-slot-cell__badge--legacy, .bc-ref-code { background: #64748b; }
+.bc-slot-cell__target {
+    font-size: 9px; font-weight: 600; color: #a16207;
+    background: #fef3c7; border-radius: 4px; padding: 1px 3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bc-slot-cell__head .bc-ref-del {
+    position: static; width: 14px; height: 14px; font-size: 9px;
+    flex-shrink: 0;
+}
+.bc-ref-del--plain { background: #e2e8f0; color: #475569; }
+.bc-slot-cell__empty-title {
+    font-size: 9px; font-weight: 600; color: #64748b;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-slot-cell__img-wrap {
+    position: relative; height: 44px; width: 100%;
+    border-radius: 5px; overflow: hidden; background: #f8fafc;
+    cursor: pointer; flex-shrink: 0;
+}
+.bc-slot-cell__img-wrap .bc-ref-img {
+    width: 100%; height: 100%; object-fit: cover;
+}
+.bc-slot-cell__placeholder {
+    height: 44px; display: flex; align-items: center; justify-content: center;
+    text-align: center; font-size: 9px; color: #94a3b8;
+    border-radius: 5px; border: 1px dashed #e2e8f0; background: #f8fafc;
+    flex-shrink: 0; padding: 0 3px;
+}
+.bc-slot-cell__actions {
+    display: flex; align-items: center; gap: 2px;
+}
+.bc-slot-cell__actions .bc-btn--mini { padding: 1px 4px; font-size: 9px; flex: 1; }
+.bc-slot-cell__set-main {
+    border: none; background: transparent; color: #94a3b8;
+    font-size: 9px; padding: 0; cursor: pointer;
+    text-align: center; line-height: 1.2;
+}
+.bc-slot-cell__set-main:hover { color: #6d28d9; text-decoration: underline; }
+.bc-slot-cell__alt {
+    font-size: 8px; color: #a16207; line-height: 1.1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bc-slot-cell.is-dragging { opacity: .45; }
+.bc-slot-cell.is-drop-target {
+    border-color: #8b5cf6; box-shadow: 0 0 0 2px #ddd6fe;
+}
+.bc-slot-add {
+    width: 62px; min-height: 86px; flex-shrink: 0;
+    border: 1.5px dashed #cbd5e1; border-radius: 8px; background: #f8fafc;
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 4px; color: #94a3b8; cursor: pointer;
+    transition: border-color .15s, background .15s, color .15s;
+}
+.bc-slot-add:hover { border-color: #a78bfa; background: #faf5ff; color: #6d28d9; }
+.bc-slot-add__plus {
+    width: 20px; height: 20px; border-radius: 50%; background: #fff;
+    border: 1px solid #e2e8f0; display: flex; align-items: center;
+    justify-content: center; font-size: 13px; font-weight: 700;
+}
+.bc-slot-add__text { font-size: 9px; font-weight: 600; white-space: nowrap; }
+
 /* 大图预览 —— 一层暗色底，点空白或 Esc 关掉。 */
 .bc-image-preview {
     position: fixed; inset: 0; z-index: 970;
-    background: rgba(15, 23, 42, .72);
+    background: rgba(17, 17, 19, .72);
     display: flex; align-items: center; justify-content: center;
     padding: 24px;
 }
@@ -776,8 +1100,8 @@
     display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0;
 }
 .bc-card-no {
-    font-family: ui-monospace, monospace; font-size: 10px; font-weight: 700;
-    background: #0f172a; color: #fff; border-radius: 5px; padding: 1px 5px;
+    font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+    background: var(--ink); color: #fff; border-radius: 5px; padding: 1px 5px;
     flex-shrink: 0;
 }
 .bc-card-meta {
@@ -941,7 +1265,7 @@
     position: absolute; right: 6px; bottom: 6px; z-index: 2;
     width: 24px; height: 24px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
-    background: #0f172ae6; color: #fff;
+    background: var(--ink)e6; color: #fff;
     opacity: 0; transition: opacity .15s;
     pointer-events: none;
 }
@@ -1009,7 +1333,7 @@
     /* 参考图可能有好几张 —— 窄卡片里放不下就换行，别把预览图盖住。 */
     flex-wrap: wrap;
     max-width: calc(100% - 12px);
-    background: #0f172ae6; border-radius: 7px; padding: 3px 5px;
+    background: var(--ink)e6; border-radius: 7px; padding: 3px 5px;
 }
 .bc-card-pair__btn {
     border: none; background: none; padding: 0; cursor: pointer;
@@ -1164,7 +1488,7 @@ body.lightbox-open .bc-image-preview {
  * 于是同一句话在卡上出现了三遍，用户不知道哪一处是准的。 */
 .bc-card-status {
     position: absolute; top: 6px; left: 6px; z-index: 4;
-    background: #0f172acc; color: #fff; border-radius: 6px;
+    background: var(--ink)cc; color: #fff; border-radius: 6px;
     padding: 2px 7px; font-size: 10px; font-weight: 700;
     backdrop-filter: blur(2px);
 }
@@ -1173,7 +1497,7 @@ body.lightbox-open .bc-image-preview {
 .bc-card-status--fail { background: #ef4444; }
 /* 未保存 / 重复未提交角标 —— 保存失败与重复拒绝必须逐卡可见。 */
 .bc-card-badge {
-  flex: 0 0 auto; border-radius: 999px; padding: 1px 7px;
+  flex: 0 0 auto; border-radius: var(--radius-pill); padding: 1px 7px;
   font-size: 10px; font-weight: 700; line-height: 1.6; cursor: pointer;
   border: 1px solid transparent;
 }
@@ -1209,13 +1533,13 @@ body.lightbox-open .bc-image-preview {
     position: absolute; top: 6px; right: 6px; z-index: 4;
     display: inline-flex; align-items: center; gap: 4px;
     padding: 2px 7px; border: 0; border-radius: 6px;
-    background: #0f172ae0; color: #fff;
+    background: var(--ink)e0; color: #fff;
     font-size: 10px; font-weight: 700; font-family: inherit;
     cursor: pointer; line-height: 1.6;
     backdrop-filter: blur(2px);
     transition: background .15s;
 }
-.bc-card-history-btn:hover { background: #0f172a; }
+.bc-card-history-btn:hover { background: var(--ink); }
 .bc-card-history-btn svg { flex-shrink: 0; }
 /* 只有一张结果 —— 按钮还在原地，但置灰、点不动。
  *
@@ -1242,7 +1566,7 @@ body.lightbox-open .bc-image-preview {
 .bc-card-history-wrap--open { display: block; }
 .bc-card-history {
     background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
-    box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+    box-shadow: var(--shadow-float);
     padding: 8px; min-width: 190px; max-width: 280px;
 }
 .bc-card-history__head {
@@ -1265,7 +1589,7 @@ body.lightbox-open .bc-image-preview {
 /* 角标 —— 第几张。 */
 .bc-card-history__no {
     position: absolute; left: 2px; bottom: 2px;
-    background: #0f172acc; color: #fff; border-radius: 4px;
+    background: var(--ink)cc; color: #fff; border-radius: 4px;
     padding: 0 4px; font-size: 9px; font-weight: 700;
     font-style: normal; line-height: 1.5;
 }
@@ -1302,7 +1626,7 @@ body.lightbox-open .bc-image-preview {
     align-items: center;
     gap: 5px;
     font-size: 10px; font-weight: 700; color: #94a3b8;
-    background: #f1f5f9; border-radius: 999px; padding: 3px 9px;
+    background: #f1f5f9; border-radius: var(--radius-pill); padding: 3px 9px;
     white-space: nowrap;
 }
 .bc-pool-sync.is-on { color: #6d28d9; background: #ede9fe; }
@@ -1378,13 +1702,13 @@ body.lightbox-open .bc-image-preview {
        跟输入栏那套下拉是同一份色板。
 
        值跟 ``.ai-input-bar`` 里的一致 —— 同一份色板，两处定义。 */
-    --itu-orange:      #f59e0b;
-    --itu-orange-dark: #d97706;
-    --itu-gray-light:  #f3f4f6;
-    --itu-gray-medium: #9ca3af;
-    --itu-gray-dark:   #6b7280;
-    --itu-text-dark:   #1f2937;
-    --itu-danger:      #be1744;
+    --itu-orange:      var(--accent-warm);
+    --itu-orange-dark: var(--accent-warm-dark);
+    --itu-gray-light:  var(--surface-soft);
+    --itu-gray-medium: var(--subtle);
+    --itu-gray-dark:   var(--muted);
+    --itu-text-dark:   var(--text);
+    --itu-danger:      var(--danger);
 
     width: 360px;
     min-width: 360px;
@@ -1405,7 +1729,7 @@ body.lightbox-open .bc-image-preview {
     min-width: 18px;
     height: 16px;
     padding: 0 5px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--itu-gray-light, #f3f4f6);
     color: var(--itu-gray-dark, #6b7280);
     font-size: 10px;
@@ -1433,20 +1757,19 @@ body.lightbox-open .bc-image-preview {
 .bc-history-filters {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--itu-gray-light, #f3f4f6);
+    gap: 2px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--seg-track);
     overflow-x: auto;
-    scrollbar-width: none;
 }
-.bc-history-filters::-webkit-scrollbar { display: none; }
 .bc-history-chip {
     flex-shrink: 0;
     padding: 5px 10px;
     border: 0;
-    border-radius: 9px;
+    border-radius: var(--radius-pill);
     background: transparent;
-    color: var(--itu-gray-dark, #6b7280);
+    color: var(--muted);
     font-size: 12px;
     font-weight: 500;
     line-height: 1.2;
@@ -1454,12 +1777,12 @@ body.lightbox-open .bc-image-preview {
     white-space: nowrap;
     transition: all .15s ease;
 }
-.bc-history-chip:hover { color: #111827; }
+.bc-history-chip:hover { color: var(--ink); }
 .bc-history-chip--active {
-    background: #fff;
-    color: #111827;
+    background: var(--surface);
+    color: var(--ink);
     font-weight: 600;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+    box-shadow: var(--shadow-pill);
 }
 
 /* 列表区 —— 自己滚动，标题行和底部按钮固定。
@@ -1667,12 +1990,12 @@ body.lightbox-open .bc-image-preview {
 .bc-card-preview__switch {
     position: absolute; top: 50%; transform: translateY(-50%); z-index: 3;
     width: 26px; height: 26px; border-radius: 50%; border: none;
-    background: rgba(15,23,42,.55); color: #fff; font-size: 16px; line-height: 1;
+    background: rgba(17, 17, 19, .55); color: #fff; font-size: 16px; line-height: 1;
     display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
 .bc-card-preview__switch--prev { left: 6px; }
 .bc-card-preview__switch--next { right: 6px; }
-.bc-card-preview__switch:hover { background: rgba(15,23,42,.8); }
+.bc-card-preview__switch:hover { background: rgba(17, 17, 19, .8); }
 /* 「第几张 / 共几张」计数。
  *
  * 摆在预览区**顶部居中**：左上角是状态胶囊、右上角是历史按钮、
@@ -1683,7 +2006,7 @@ body.lightbox-open .bc-image-preview {
 .bc-card-preview__counter {
     position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
     z-index: 4;
-    background: rgba(15,23,42,.55); color: #fff; border-radius: 8px;
+    background: rgba(17, 17, 19, .55); color: #fff; border-radius: 8px;
     font-size: 10px; padding: 1px 7px; pointer-events: none;
     white-space: nowrap;
 }

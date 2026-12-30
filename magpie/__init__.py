@@ -1,4 +1,4 @@
-"""Actum MCP image manager (internal package: magpie)."""
+"""Magpie MCP image manager."""
 
 import sys
 

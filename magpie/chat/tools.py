@@ -10,7 +10,10 @@ SQL。这里同时提供两套 schema：OpenAI 的 ``function`` 与 Gemini 的
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import time
 
 from . import results
 from .results import ToolResult
@@ -1674,6 +1677,14 @@ SCOPE_AWARE_TOOLS = {
     "image_search", "image_find_by_color", "extract_amazon_images",
 }
 
+# 「当前项目」是**硬边界**，不只是检索默认值：这些工具会按图片 id
+# 读写 / 删除图库内容，必须先确认目标确实落在 scope_folder_id 里，
+# 防止模型把别的项目的图改掉或删掉。
+SCOPE_ENFORCED_TOOLS = {
+    "image_info", "image_tag", "image_untag", "image_rate", "image_note",
+    "image_rename", "image_move", "image_delete", "image_blur",
+}
+
 # 技能工具：它们需要知道图库目录（技能住在 ``<lib>/skills/``），所以
 # ``run_tool`` 会把 ``lib_path`` 塞给它们。
 SKILL_TOOLS = {
@@ -2632,8 +2643,167 @@ def dangerous_tools_enabled(db):
         return False
 
 
+def _audit_tool(db, name, arguments, ok):
+    """把助手发起的写操作记进数据库，便于事后追溯。
+
+    只记写操作（``_WRITE_TOOL_NAMES``），不记检索；参数里的磁盘路径
+    与提示词原文截断保存，避免把大段内容塞进 meta 表。
+    """
+    if name not in _WRITE_TOOL_NAMES:
+        return
+    try:
+        summary = {}
+        for key in ("image_id", "image_ids", "folder_id", "delete_file",
+                    "delete_images", "delete_files", "path", "name", "script",
+                    "title"):
+            if key in arguments and arguments[key] not in (None, ""):
+                value = arguments[key]
+                text = str(value)
+                summary[key] = text[:200]
+        entry = {
+            "ts": int(time.time()),
+            "tool": name,
+            "ok": bool(ok),
+            "args": summary,
+        }
+        row = db.conn.execute(
+            "SELECT value FROM meta WHERE key='chat_tool_audit'"
+        ).fetchone()
+        history = []
+        if row and row[0]:
+            try:
+                parsed = json.loads(row[0])
+                if isinstance(parsed, list):
+                    history = parsed
+            except (TypeError, ValueError):
+                history = []
+        history.append(entry)
+        history = history[-200:]
+        db.conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('chat_tool_audit', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (json.dumps(history, ensure_ascii=False),),
+        )
+        db.conn.commit()
+    except Exception:
+        # 审计失败不能让工具本身失败。
+        pass
+
+
+def _confirmation_token(session_id, name, arguments):
+    """一次删除确认只对应这一轮、这一工具、这一组参数。
+
+    用户在前端点「确认删除」时，后端按同样的参数算出 token 并放进
+    ``chat_tool_confirmations``，``run_tool`` 用它核对本次调用是不是
+    真的得到了用户批准。改一个 id、换一个删除选项都会让 token 失效。
+    """
+    payload = json.dumps(
+        [str(session_id or ""), name, arguments],
+        sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+    )
+    return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+
+
+def _pending_confirmations_key(session_id, name, arguments):
+    """同一轮里等用户确认的调用集合（只用于阻塞等待，不是授权凭据）。"""
+    return _confirmation_token(session_id, name,
+                               {"__pending__": arguments})
+
+
+def _dangerous_tool_approved(db, name, arguments, session_id):
+    """核对破坏性操作是否拿到了针对这一次调用的明确确认。"""
+    if not dangerous_tools_enabled(db):
+        return False
+    token = _confirmation_token(session_id, name, arguments)
+    try:
+        raw = db.get_setting("chat_tool_confirmations", "")
+        approvals = json.loads(raw or "[]")
+        if not isinstance(approvals, list):
+            return False
+        now = int(time.time())
+        valid = []
+        approved = False
+        for item in approvals:
+            if not isinstance(item, dict):
+                continue
+            if now - int(item.get("ts") or 0) > 300:
+                continue  # 5 分钟内有效，过期的确认不复用
+            valid.append(item)
+            if item.get("token") == token and not item.get("rejected"):
+                approved = True
+        if approved:
+            db.set_setting("chat_tool_confirmations",
+                           json.dumps(valid, ensure_ascii=False))
+        return approved
+    except (TypeError, ValueError):
+        return False
+
+
+def register_confirmation_request(db, session_id, name, arguments, should_stop=None):
+    """登记一次「正在等待确认」的调用，并阻塞直到用户批准 / 拒绝 / 停止。
+
+    模型发出删除请求时，服务端会先发 ``tool.start`` 让前端弹确认框；
+    如果执行器直接继续往下跑，``tool.end`` 会在用户点按钮之前就到达，
+    模型会先收到一句「需要确认」并继续生成，确认框随即失效。
+    所以执行器在这里停住，直到 :func:`consume_confirmation` 见到对应
+    的批准 token，或 ``should_stop()`` 返回 True（用户点了停止）。
+    """
+    key = _pending_confirmations_key(session_id, name, arguments)
+    try:
+        raw = db.get_setting("chat_tool_pending", "{}")
+        pending = json.loads(raw or "{}")
+        if not isinstance(pending, dict):
+            pending = {}
+    except (TypeError, ValueError):
+        pending = {}
+    pending[key] = int(time.time())
+    db.set_setting("chat_tool_pending", json.dumps(pending, ensure_ascii=False))
+    try:
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if should_stop and should_stop():
+                return False
+            # 确认 / 拒绝都会清掉 chat_tool_pending 里对应的 key ——
+            # 这比轮询 chat_tool_confirmations 更直接：一旦 key 不在，
+            # 就说明前端已经做过决定了，再核对一次批准 token。
+            raw = db.get_setting("chat_tool_pending", "{}")
+            try:
+                pending = json.loads(raw or "{}")
+            except (TypeError, ValueError):
+                pending = {}
+            if not isinstance(pending, dict) or key not in pending:
+                return _dangerous_tool_approved(db, name, arguments, session_id)
+            time.sleep(0.2)
+        return False
+    finally:
+        try:
+            raw = db.get_setting("chat_tool_pending", "{}")
+            pending = json.loads(raw or "{}")
+            if isinstance(pending, dict) and key in pending:
+                pending.pop(key, None)
+                db.set_setting("chat_tool_pending",
+                               json.dumps(pending, ensure_ascii=False))
+        except (TypeError, ValueError):
+            pass
+
+
+def consume_confirmation(db, session_id, name, arguments):
+    """确认接口签发 token 后，清掉对应的「等待中」标记，唤醒执行器。"""
+    key = _pending_confirmations_key(session_id, name, arguments)
+    try:
+        raw = db.get_setting("chat_tool_pending", "{}")
+        pending = json.loads(raw or "{}")
+        if isinstance(pending, dict) and key in pending:
+            pending.pop(key, None)
+            db.set_setting("chat_tool_pending",
+                           json.dumps(pending, ensure_ascii=False))
+    except (TypeError, ValueError):
+        pass
+
+
 def run_tool(db, name, arguments, scope_folder_id=None, lib_path="",
-             attached_images=None, available_tools=None):
+             attached_images=None, available_tools=None, session_id=None,
+             should_stop=None):
     """执行一个工具并返回 ``ToolResult``。
 
     未知工具与异常都被兜住 —— 工具失败时给模型一句人话比抛异常更好，
@@ -2650,19 +2820,29 @@ def run_tool(db, name, arguments, scope_folder_id=None, lib_path="",
     见 :func:`_search_targets_attached_image`。
 
     ``available_tools`` 是本轮**真的授权**给模型的工具名集合（通常是
-    ``Agent.tools`` 里的工具定义名）。它只影响一个地方：守卫要告诉模型
-    「改用 prompt_create」之前，得先确认 ``prompt_create`` 真的在场 ——
-    否则那句话就是一条**死路**，模型只能一遍遍重试同样的调用。
+    ``Agent.tools`` 里的工具定义名）。它是服务端鉴权边界：只有在这个
+    集合里的工具才会被派发执行，防止 Agent 被提示词诱导调用它没有声明
+    的工具（例如技能向导调用 ``image_delete``）。
     """
     tool_map = build_tool_map(db)
+    # 服务端工具白名单 —— 绝对不能只看 tool_map。Agent 声明的工具集
+    # 才是授权来源；传入 None 时退回全量（兼容直接调用 run_tool 的入口）。
+    authorized = None
+    if available_tools is not None:
+        if isinstance(available_tools, dict):
+            authorized = {
+                str(t.get("function", {}).get("name") or t.get("name") or "")
+                for t in available_tools if isinstance(t, dict)
+            }
+        else:
+            authorized = {str(t) for t in available_tools}
+        authorized.discard("")
+    if authorized is not None and name not in authorized:
+        return results.error_result(
+            f"本轮未授权该工具：{name}。请只用本轮可用的工具。")
     handler = tool_map.get(name)
     if handler is None:
-        # 移植自 99AI ``agent-tool-executor.adapter.ts:136-151``：
-        # 模型叫了一个本轮没授权的工具 —— 回一句「本轮未授权该工具」，
-        # 把可用清单给它，让它改用别的工具。
-        available = ", ".join(sorted(tool_map))
-        return results.error_result(
-            f"本轮未授权该工具：{name}。可用工具：{available}")
+        return results.error_result(f"本轮未授权该工具：{name}。")
     arguments = arguments or {}
     if not isinstance(arguments, dict):
         arguments = {}
@@ -2732,11 +2912,80 @@ def run_tool(db, name, arguments, scope_folder_id=None, lib_path="",
         if scope_folder_id is not None:
             arguments.setdefault("folder_id", scope_folder_id)
 
-    # 破坏性操作的开关。关掉时直接回一句话，模型会转而问用户确认。
-    if name in DANGEROUS_TOOLS and not dangerous_tools_enabled(db):
-        return results.error_result(
-            f"工具 '{name}' 是破坏性操作，当前已禁用。"
-            "请先向用户说明要删除什么，得到明确确认后再重试。")
+    # 如果用户在本轮明确拒绝了某次破坏性操作，记住这一次的参数；
+    # 模型换句话再请求同一件事时直接拒掉，不再反复弹框骚扰用户。
+    if name in DANGEROUS_TOOLS and any(
+        rejected == (name, arguments)
+        for rejected in (getattr(db, "_magpie_rejected_tools", None) or [])
+    ):
+        return results.error_result("用户已明确拒绝本次删除，请勿再次请求。")
+
+    # 「当前项目」硬边界：按 id 读写 / 删除图片的工具，目标必须落在
+    # 面板选中的项目里；模型不能靠自己塞一个 folder_id / image_id
+    # 绕过范围限制。
+    if scope_folder_id is not None and name in SCOPE_ENFORCED_TOOLS:
+        try:
+            image_id = int(arguments.get("image_id"))
+        except (TypeError, ValueError):
+            return results.error_result("image_id 必须是整数")
+        row = db.conn.execute(
+            "SELECT folder_id FROM images WHERE id=?", (image_id,)
+        ).fetchone()
+        if not row:
+            return results.error_result(f"找不到 #{image_id} 这张图片")
+        if row[0] != scope_folder_id:
+            return results.error_result(
+                f"#{image_id} 不在当前项目（#{scope_folder_id}）里，"
+                "已拒绝操作。如需跨项目操作，请把助手范围切到「整个主图库」。")
+        if name == "image_move" and arguments.get("folder_id") not in (None, ""):
+            try:
+                target_folder = int(arguments["folder_id"])
+            except (TypeError, ValueError):
+                return results.error_result("folder_id 必须是整数")
+            if target_folder != scope_folder_id:
+                return results.error_result(
+                    "不能把图片移出当前项目。如需跨项目移动，"
+                    "请把助手范围切到「整个主图库」。")
+
+    # 导入路径限制：只允许从图库目录或其子目录导入，或者从系统临时目录
+    # （上传附件的落点）导入，避免助手读走任意本地文件。
+    if name == "image_import":
+        raw_path = str(arguments.get("path") or "")
+        candidate = os.path.realpath(os.path.expanduser(raw_path))
+        roots = []
+        if lib_path:
+            roots.append(os.path.realpath(lib_path))
+        import tempfile
+        roots.append(os.path.realpath(tempfile.gettempdir()))
+        if not candidate or not any(
+            candidate == root or candidate.startswith(root + os.sep)
+            for root in roots
+        ):
+            return results.error_result(
+                "拒绝导入图库目录之外的文件；请先把文件放进图库目录，"
+                "或在图库界面里上传。")
+
+    # 破坏性操作：除了全局开关，还必须拿到针对本次调用的明确确认。
+    if name in DANGEROUS_TOOLS:
+        if not dangerous_tools_enabled(db):
+            return results.error_result(
+                f"工具 '{name}' 是破坏性操作，当前已禁用。"
+                "请先向用户说明要删除什么，得到明确确认后再重试。")
+        if not _dangerous_tool_approved(db, name, arguments, session_id):
+            rejected = getattr(db, "_magpie_rejected_tools", None)
+            if rejected is None:
+                rejected = []
+                db._magpie_rejected_tools = rejected
+            rejected.append((name, arguments))
+            return results.error_result(
+                f"工具 '{name}' 需要用户明确确认后才能执行。"
+                "请向用户说明要删除的对象并等待确认。")
+
+    # 等待用户点「确认执行」—— 后台线程停在这里，前端弹框才有意义。
+    if name in DANGEROUS_TOOLS and not register_confirmation_request(
+        db, session_id, name, arguments, should_stop
+    ):
+        return results.error_result("用户未在时限内确认，或已停止本轮对话，操作已取消。")
 
     # 丢掉模型多传出来的参数。
     #
@@ -2757,14 +3006,18 @@ def run_tool(db, name, arguments, scope_folder_id=None, lib_path="",
 
     try:
         result = handler(db, **arguments)
+        _audit_tool(db, name, arguments, True)
     except TypeError as exc:
+        _audit_tool(db, name, arguments, False)
         return results.error_result(
             f"工具 '{name}' 的参数不正确：{exc}",
             display={"title": DISPLAY_NAMES.get(name, name)})
     except ValueError as exc:
+        _audit_tool(db, name, arguments, False)
         return results.error_result(
             str(exc), display={"title": DISPLAY_NAMES.get(name, name)})
     except Exception as exc:
+        _audit_tool(db, name, arguments, False)
         return results.error_result(
             f"工具 '{name}' 执行失败：{exc}",
             display={"title": DISPLAY_NAMES.get(name, name)})

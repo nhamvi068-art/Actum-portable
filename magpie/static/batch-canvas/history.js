@@ -30,6 +30,10 @@ window.MagpieBatchCanvasParts.push(
      * 少一处就会出「从历史弹窗新建的画布图落错项目」这种怪事。
      */
     function createNewCanvas() {
+        // 旧画布尚未发出的去抖池子保存绝不能落到新画布上。
+        if (typeof cancelPendingPoolSave === 'function') {
+            cancelPendingPoolSave();
+        }
         return api('/api/batch/canvases', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -44,15 +48,17 @@ window.MagpieBatchCanvasParts.push(
             State.canvas = data.canvas;
             State.cards = [];
             reindexCards();
+            resetCanvasUiState();
             // 新画布从顶部开始看。
-            resetCanvasScroll();
+            resetCanvasScroll(State.canvasId);
             if (window.MagpieUiState) {
                 window.MagpieUiState.write(
                     'batch.canvasId', State.canvasId);
             }
             scheduleRender();
-            return State.canvasId;
-        });
+            // 新画布自己的参数 / 全局提示词 / 池子从服务端重新拉。
+            return loadCanvas(State.canvasId, true);
+        }).then(() => State.canvasId);
     }
 
     /**
@@ -188,14 +194,13 @@ window.MagpieBatchCanvasParts.push(
                         ? historyLoadingHtml()
                         : historyPanelHtml(rows, list);
                     bindHistoryPanel(node, menuCtx, list, reload, paint);
-                    // 高亮落到**当前画布**那一行（没有就第一行）。
+                    // 筛选 / 刷新改变了行数 —— 高亮重新落到当前画布或首行，
+                    // 免得方向键 / Enter 选到另一张画布。
                     const items = node.querySelectorAll('.bc-history-row');
-                    if (highlighted < 0 || highlighted >= items.length) {
-                        const active = Array.prototype.findIndex.call(
-                            items, (el) =>
-                                el.dataset.bcHistory === State.canvasId);
-                        highlighted = active >= 0 ? active : 0;
-                    }
+                    const active = Array.prototype.findIndex.call(
+                        items, (el) =>
+                            el.dataset.bcHistory === State.canvasId);
+                    highlighted = active >= 0 ? active : 0;
                     highlight(items, highlighted);
                     // 列表刚被重画 —— 预览指着的那一行可能已经不是
                     // 原来那行了，重新推导，别把一张过期的图留在屏幕
@@ -206,6 +211,7 @@ window.MagpieBatchCanvasParts.push(
                 // 只换筛选条件 —— 数据不用重新拉（列表已经全在手里了）。
                 const applyFilter = () => {
                     rows = historyRows(list);
+                    highlighted = -1;
                     paint();
                 };
 
@@ -285,9 +291,10 @@ window.MagpieBatchCanvasParts.push(
             // 预览节点挂在 ``<body>`` 上，不属于弹窗，所以弹窗收起
             // 时它不会跟着消失 —— 得显式收掉，不然屏幕上会留一个
             // 指着已经不存在的行的图览。
-            destroy() {
-                historyPreview.hide();
-            },
+        destroy() {
+            historyPreview.hide();
+            highlighted = -1;
+        },
         };
         return panel;
     }
@@ -504,6 +511,7 @@ window.MagpieBatchCanvasParts.push(
         anchor: null,
         timer: null,
         hideTimer: null,
+        bound: false,
 
         // 悬浮多久才弹出来 —— 扫过不算悬浮。
         SHOW_DELAY_MS: 180,
@@ -512,6 +520,14 @@ window.MagpieBatchCanvasParts.push(
 
         ensure() {
             this.node = bcHoverLayer('bc-history-preview', this.node);
+            if (!this.bound) {
+                this.bound = true;
+                // 鼠标进入预览面板就取消收起；滚动 / 缩放直接收起。
+                this.node.addEventListener('mouseenter', () => this.cancelHide());
+                this.node.addEventListener('mouseleave', () => this.hideSoon());
+                window.addEventListener('scroll', () => this.hide(), true);
+                window.addEventListener('resize', () => this.hide());
+            }
             return this.node;
         },
 
@@ -528,9 +544,12 @@ window.MagpieBatchCanvasParts.push(
         show(row) {
             if (!row) return;
             const ids = historyRowImageIds(row);
-            // 没有产出图的行**不弹** —— 弹一个空框只会让人以为
-            // 出图了但没显示出来。
-            if (!ids.length) return;
+            // 没有产出图的行**不弹**，同时立刻收起上一行的预览。
+            if (!ids.length) {
+                this.cancelHide();
+                this.hide();
+                return;
+            }
             this.imageIds = ids;
             this.anchor = row;
             this.sync();
@@ -604,6 +623,7 @@ window.MagpieBatchCanvasParts.push(
         },
 
         hide() {
+            this.cancelHide();
             if (this.timer) {
                 clearTimeout(this.timer);
                 this.timer = null;
@@ -757,16 +777,21 @@ window.MagpieBatchCanvasParts.push(
             input.addEventListener('mousedown', (e) => e.stopPropagation());
             input.addEventListener('click', (e) => e.stopPropagation());
             input.addEventListener('keydown', (e) => {
+                // dd 在 document 的捕获阶段监听 Escape —— 得在捕获阶段
+                // 拦下来，否则按 Esc 会连整个历史弹窗一起关掉。
                 e.stopPropagation();
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    historyRenamingId = '';
+                    repaint();
+                    return;
+                }
                 if (e.key === 'Enter') {
                     e.preventDefault();
                     commitRename(input.dataset.bcHistoryRename, input.value);
-                } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    historyRenamingId = '';
-                    repaint();
                 }
-            });
+            }, true);
             input.addEventListener('blur', () => {
                 commitRename(input.dataset.bcHistoryRename, input.value);
             });
@@ -851,7 +876,11 @@ window.MagpieBatchCanvasParts.push(
 
     /** 删掉一张画布。删掉当前那张时切到新画布。 */
     function deleteCanvas(id) {
-        api('/api/batch/canvases/' + encodeURIComponent(id), {
+        if (id === State.canvasId
+            && typeof cancelPendingPoolSave === 'function') {
+            cancelPendingPoolSave();
+        }
+        return api('/api/batch/canvases/' + encodeURIComponent(id), {
             method: 'DELETE',
         }).then(() => {
             if (id === State.canvasId) {
@@ -883,21 +912,20 @@ window.MagpieBatchCanvasParts.push(
      */
     function switchCanvas(id) {
         if (!id || id === State.canvasId) return Promise.resolve(null);
-        // 先把当前画布的改动落库。
-        //
-        // ``saveParams`` 没有画布时返回的是 ``undefined``（不是
-        // Promise）—— 所以统一用 ``Promise.resolve()`` 包一层，
-        // 不然 ``.catch`` 会炸。
+        // 先把当前画布的改动落库：saveParams 现在返回 Promise，
+        // savePool 去抖的首发 + 尾随合并也要真正 flush 完才切。
         const pending = [];
         if (State.canvasId) {
             pending.push(Promise.resolve(saveParams()).catch(() => null));
-            pending.push(Promise.resolve(savePool()).catch(() => null));
+            pending.push(Promise.resolve(flushPoolSave()).catch(() => null));
         }
         return Promise.all(pending).then(() => {
             State.canvasId = id;
             if (window.MagpieUiState) {
                 window.MagpieUiState.write('batch.canvasId', id);
             }
+            // 清掉上一张画布的选中 / 筛选 / 撤销 / 池子缓存。
+            resetCanvasUiState();
             // 换画布 —— 参数**整体替换**（那张画布存什么就是什么）。
             return loadCanvas(id, true);
         }).then((canvas) => {

@@ -337,6 +337,13 @@
             const batchPoolTick = ref(0);
 
             function isBatchMode() {
+                const ctx = window.MagpieGalleryContext;
+                // 以全局工作区模式为准，避免视图被别处切换后
+                // Vue 内部的 workspaceMode 仍停在旧值。
+                if (ctx && typeof ctx.getWorkspaceMode === 'function') {
+                    const mode = ctx.getWorkspaceMode();
+                    if (mode !== 'batch') return false;
+                }
                 return workspaceMode.value === 'batch';
             }
 
@@ -400,61 +407,72 @@
              * 而发给模型的图片是按引用的顺序排的 —— 主图不排第一，
              * 「[图1]」就对不上号，助手照着写出来的提示词也就废了。
              */
+            // 池子同步串行化 + 最新令牌：连续广播只让最后一次
+            // 生效，旧请求迟到不得把已移除的引用重新钉回去。
+            let syncBatchChain = Promise.resolve();
+            let syncBatchSeq = 0;
             async function syncBatchPoolToSession(pool) {
                 if (!isBatchMode()) return;
+                const seq = ++syncBatchSeq;
                 const data = pool || {};
-                const mainId = data.mainImageId
-                    ? Number(data.mainImageId) : null;
-                const mainValid = mainId != null && Number.isFinite(mainId);
+                syncBatchChain = syncBatchChain.then(async () => {
+                    if (seq !== syncBatchSeq || !isBatchMode()) return;
+                    const mainId = data.mainImageId
+                        ? Number(data.mainImageId) : null;
+                    const mainValid = mainId != null && Number.isFinite(mainId);
 
-                // 记住池子里的主图 —— 输入栏的引用胶囊靠它显示
-                // 「图1」角标，让用户一眼认出哪张是基准主图。
-                batchMainImageId.value = mainValid ? mainId : null;
+                    // 记住池子里的主图 —— 输入栏的引用胶囊靠它显示
+                    // 「图1」角标，让用户一眼认出哪张是基准主图。
+                    batchMainImageId.value = mainValid ? mainId : null;
 
-                const wanted = [];
-                if (mainValid) wanted.push(mainId);
-                (data.refs || [])
-                    .filter((ref) => ref && ref.selected !== false)
-                    .forEach((ref) => {
-                        const id = Number(ref.id);
-                        if (!Number.isFinite(id)) return;
-                        // 主图可能也在池子里 —— 不重复钉。
-                        if (mainValid && id === mainId) return;
-                        wanted.push(id);
-                    });
+                    const wanted = [];
+                    if (mainValid) wanted.push(mainId);
+                    (data.refs || [])
+                        .filter((ref) => ref && ref.selected !== false)
+                        .forEach((ref) => {
+                            const id = Number(ref.id);
+                            if (!Number.isFinite(id)) return;
+                            // 主图可能也在池子里 —— 不重复钉。
+                            if (mainValid && id === mainId) return;
+                            wanted.push(id);
+                        });
 
-                const next = new Set(wanted);
-                const toAdd = Array.from(next).filter(
-                    (id) => !batchBoundIds.has(id));
-                const toDrop = Array.from(batchBoundIds).filter(
-                    (id) => !next.has(id));
+                    const next = new Set(wanted);
+                    const toAdd = Array.from(next).filter(
+                        (id) => !batchBoundIds.has(id));
+                    const toDrop = Array.from(batchBoundIds).filter(
+                        (id) => !next.has(id));
 
-                for (const id of toDrop) {
-                    batchBoundIds.delete(id);
-                    await __removeReference(id).catch(() => {});
-                }
-                for (const id of toAdd) {
-                    batchBoundIds.add(id);
-                    await __setReference({
-                        id: id,
-                        title: '参考图 #' + id,
-                        url: '/api/thumb/' + id,
-                        // 主图钉到第一位 —— 「[图1]」就是它。
-                        position: (mainValid && id === mainId) ? 0 : null,
-                    }).catch(() => { batchBoundIds.delete(id); });
-                }
+                    for (const id of toDrop) {
+                        if (seq !== syncBatchSeq || !isBatchMode()) return;
+                        batchBoundIds.delete(id);
+                        await __removeReference(id).catch(() => {});
+                    }
+                    for (const id of toAdd) {
+                        if (seq !== syncBatchSeq || !isBatchMode()) return;
+                        batchBoundIds.add(id);
+                        await __setReference({
+                            id: id,
+                            title: '参考图 #' + id,
+                            url: '/api/thumb/' + id,
+                            // 主图钉到第一位 —— 「[图1]」就是它。
+                            position: (mainValid && id === mainId) ? 0 : null,
+                        }).catch(() => { batchBoundIds.delete(id); });
+                    }
 
-                // 主图可能**本来就钉着**（这次池子没变，只是换了主图）。
-                // 上面那圈只处理「新增」和「移除」，主图换人时得单独
-                // 把它挪到第一位 —— 否则顺序对不上「[图N]」。
-                if (mainValid && batchBoundIds.has(mainId)) {
-                    await __setReference({
-                        id: mainId,
-                        title: '基准主图 #' + mainId,
-                        url: '/api/thumb/' + mainId,
-                        position: 0,
-                    }).catch(() => {});
-                }
+                    // 主图可能**本来就钉着**（这次池子没变，只是换了主图）。
+                    // 上面那圈只处理「新增」和「移除」，主图换人时得单独
+                    // 把它挪到第一位 —— 否则顺序对不上「[图N]」。
+                    if (mainValid && batchBoundIds.has(mainId)) {
+                        await __setReference({
+                            id: mainId,
+                            title: '基准主图 #' + mainId,
+                            url: '/api/thumb/' + mainId,
+                            position: 0,
+                        }).catch(() => {});
+                    }
+                });
+                return syncBatchChain;
             }
 
             /**
@@ -466,17 +484,38 @@
                 if (!isBatchMode()) return;
                 const id = Number(imageId);
                 if (!Number.isFinite(id)) return;
+                batchBoundIds.delete(id);
                 const canvas = window.MagpieBatchCanvas;
                 if (!canvas || !canvas.state) return;
                 const pool = canvas.state.pool || { mainImageId: null, refs: [] };
-                const refs = (pool.refs || []).filter((ref) => Number(ref.id) !== id);
+                const wasMain = Number(pool.mainImageId) === id;
+                const refs = (pool.refs || []).filter(
+                    (ref) => Number(ref.id) !== id);
                 const next = {
-                    mainImageId: Number(pool.mainImageId) === id
-                        ? null : pool.mainImageId,
-                    refs: refs,
+                    // 移除主图时把第一张剩余参考图顺延成新的主图，
+                    // 否则 [图2] 会失去主图锚点、后续编号错位。
+                    mainImageId: wasMain
+                        ? (refs.length ? Number(refs[0].id) || null : null)
+                        : pool.mainImageId,
+                    refs: wasMain && refs.length ? refs.slice(1) : refs,
                 };
                 canvas.state.pool = next;
                 if (typeof canvas.savePool === 'function') canvas.savePool();
+                if (typeof canvas.render === 'function') canvas.render();
+            }
+
+            function clearReferences() {
+                if (isBatchMode()) {
+                    batchBoundIds.clear();
+                    batchMainImageId.value = null;
+                    const canvas = window.MagpieBatchCanvas;
+                    if (canvas && canvas.state && canvas.state.pool) {
+                        canvas.state.pool = { mainImageId: null, refs: [] };
+                        if (typeof canvas.savePool === 'function') canvas.savePool();
+                        if (typeof canvas.render === 'function') canvas.render();
+                    }
+                }
+                __clearReferences();
             }
 
             // ---- 欢迎界面（空对话时的内容）----
@@ -620,6 +659,10 @@
             function applyBatchActions(toolCalls) {
                 const canvas = window.MagpieBatchCanvas;
                 if (!canvas) return;
+                // 普通图库模式下绝不在背后改动批量画布（尤其
+                // batch.cards.fill 会整批替换卡片）；等用户切进画布
+                // 再执行，一次性回放键也只在真正执行时才记下。
+                if (!isBatchMode()) return;
                 (toolCalls || []).forEach((call) => {
                     const action = call && call.uiAction;
                     if (!action || !action.payload) return;
@@ -1120,8 +1163,12 @@
                     if (typeof window.setGalleryView === 'function') {
                         window.setGalleryView('batch');
                     }
+                    const ctx = window.MagpieGalleryContext;
+                    if (ctx) ctx.setWorkspaceMode('batch');
+                    workspaceMode.value = 'batch';
                 } catch (err) {
                     console.warn('[magpie] 切到批量画布失败', err);
+                    return;
                 }
                 const canvas = window.MagpieBatchCanvas;
                 if (canvas && typeof canvas.receiveRefs === 'function') {
@@ -1142,6 +1189,11 @@
                 if (!canvas) {
                     showChatToast('批量画布尚未就绪', 'error');
                     return;
+                }
+                // 用户从普通图库点「一键分发」：先切进画布再落卡片，
+                // 保证画布可见、工作区模式一致，也不会被后面的自动同步冲掉。
+                if (!isBatchMode()) {
+                    switchToBatchCanvas([]);
                 }
                 try {
                     if (payload.type === 'batch.refs.receive') {
@@ -2849,17 +2901,6 @@
             //
             // 下面这几个 ``__xxx`` 只通过 JS（bridge）调用，不进模板，
             // 所以不受影响。
-            function removeReference(id) {
-                // 批量模式下的批量绑定 —— 移除引用要**同时**把它从池子里
-                // 拿掉，否则池子和助手又对不上了。
-                if (isBatchMode() && batchBoundIds.has(Number(id))) {
-                    removeBatchBinding(id);
-                }
-                __removeReference(id);
-            }
-            function clearReferences() {
-                __clearReferences();
-            }
             const __setScope = (value) => {
                 scope.value = value;
                 loadScopeSummary();
@@ -3011,15 +3052,17 @@
              * 只有在批量模式下才真的去对齐 —— 普通模式下池子跟助手
              * 没关系，硬同步会把用户随手钉的图搅乱。
              */
+            function onPoolEvent(event) {
+                const detail = (event && event.detail) || {};
+                batchPoolTick.value += 1;
+                if (!isBatchMode()) return;
+                syncBatchPoolToSession(detail.pool);
+            }
+
             function bindPoolListener() {
                 if (poolListenerBound) return;
                 poolListenerBound = true;
-                window.addEventListener('magpie:batch-pool', (event) => {
-                    const detail = (event && event.detail) || {};
-                    batchPoolTick.value += 1;
-                    if (!isBatchMode()) return;
-                    syncBatchPoolToSession(detail.pool);
-                });
+                window.addEventListener('magpie:batch-pool', onPoolEvent);
             }
 
             onMounted(startup);
@@ -3028,6 +3071,11 @@
             // 应用。订阅必须跟着卸载 —— 否则每次重开面板都多一个
             // 监听器，技能库变一次就多刷一次列表。
             onUnmounted(() => {
+                // 面板重建时退订全部监听，避免重复同步与内存泄漏。
+                if (poolListenerBound) {
+                    window.removeEventListener('magpie:batch-pool', onPoolEvent);
+                    poolListenerBound = false;
+                }
                 if (typeof unsubscribeSkills === 'function') {
                     unsubscribeSkills();
                     unsubscribeSkills = null;

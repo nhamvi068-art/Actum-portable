@@ -187,14 +187,47 @@ window.MagpieBatchCanvasParts.push(
      * 重画前后会保存/恢复滚动位置（``innerHTML`` 整体替换会把
      * ``scrollTop`` 钳回 0，不恢复的话点任意按钮都会跳回顶部）。
      * 但**换画布**、首次打开这类「内容整个换了」的路径恰恰应该回顶
-     * —— 它们把这里置为 ``true``，``render()`` 看到它就不恢复，
-     * 画完清掉。
+     * —— 它们用 ``resetCanvasScroll(canvasId)`` 登记目标画布，
+     * ``render()`` 看到「目标 != 当前画布」才回顶，画完清掉。
+     *
+     * 用画布 id 而不是一次性布尔量：同一画布里的异步重画（生成完成、
+     * 关灯箱、分发卡片）不该吞掉换画布的回顶请求，也不该被误触发。
      */
-    let scrollResetPending = false;
+    let scrollResetCanvasId = null;
+    let scrollResetAny = false;
+    // 每次重画都会排一次 rAF / 定时器补写滚动位置；旧的补写若晚到，
+    // 会把用户新滚到的位置或「回顶」结果盖回旧值。用递增序号让过期
+    // 的补写直接失效。
+    let scrollRestoreSeq = 0;
 
     /** 下一次重画之后回到顶部（换画布 / 首次打开时用）。 */
-    function resetCanvasScroll() {
-        scrollResetPending = true;
+    function resetCanvasScroll(canvasId) {
+        if (canvasId === undefined || canvasId === null || canvasId === '') {
+            scrollResetAny = true;
+            scrollResetCanvasId = null;
+        } else {
+            scrollResetCanvasId = String(canvasId);
+            scrollResetAny = false;
+        }
+    }
+
+    function consumeCanvasScrollReset() {
+        const currentId = State.canvasId == null ? '' : String(State.canvasId);
+        // resetCanvasScroll(id) 登记的是「切到这张画布后要回顶」。
+        // 只有当前画布**已经是**目标画布时才消费这个标记；否则异步
+        // 重画（loadCanvas 的 rAF / 生成完成回调）会在切画布真正
+        // 生效之前把它提前清掉，导致换画布后回不了顶。
+        if (scrollResetAny) {
+            scrollResetAny = false;
+            scrollResetCanvasId = null;
+            return true;
+        }
+        if (scrollResetCanvasId !== null
+                && scrollResetCanvasId === currentId) {
+            scrollResetCanvasId = null;
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -208,7 +241,7 @@ window.MagpieBatchCanvasParts.push(
      *     画布不存在、不可见或者已经滚到顶时是 ``null``。
      */
     function captureCanvasScroll(host) {
-        if (!host || scrollResetPending) return null;
+        if (!host) return null;
         const saved = [];
         let node = host;
         while (node) {
@@ -224,22 +257,30 @@ window.MagpieBatchCanvasParts.push(
      *
      * 同步写，不用 ``requestAnimationFrame``：后台标签页里 rAF 不跑，
      * 而画布恰恰可能在后台等队列跑完。写回之后浏览器自己会把它钳到
-     * 新内容的合法范围里。
+     * 新内容的合法范围里；再补一次 rAF / 定时器，抵消图片解码、
+     * 进度卡替换、keyed 卡片重建造成的高度二次变化。
      */
     function restoreCanvasScroll(host, saved) {
-        if (scrollResetPending) {
-            scrollResetPending = false;
+        if (consumeCanvasScrollReset()) {
             resetScrollToTop(host);
             return;
         }
         if (!saved) return;
-        saved.forEach((entry) => {
-            entry.el.scrollTop = entry.top;
-        });
+        const seq = ++scrollRestoreSeq;
+        const apply = () => {
+            if (seq !== scrollRestoreSeq) return;
+            saved.forEach((entry) => {
+                if (entry.el.isConnected) entry.el.scrollTop = entry.top;
+            });
+        };
+        apply();
+        if (typeof raf === 'function') raf(apply);
+        if (typeof setTimeout === 'function') setTimeout(apply, 60);
     }
 
     /** 画布和它所有可滚动祖先都回到顶部（换画布 / 首次打开时用）。 */
     function resetScrollToTop(host) {
+        scrollRestoreSeq += 1;
         let node = host;
         while (node) {
             node.scrollTop = 0;
@@ -247,16 +288,59 @@ window.MagpieBatchCanvasParts.push(
         }
     }
 
+    /** 记住重画前正在输入的文本框，重画后把焦点与光标还回去。 */
+    function captureFocus(host) {
+        const active = document.activeElement;
+        if (!active || typeof active.tagName !== 'string') return null;
+        const tag = active.tagName.toLowerCase();
+        if (tag !== 'textarea' && tag !== 'input') return null;
+        if (!host.contains(active)) return null;
+        if (!active.id && !active.getAttribute('data-prompt-card')) return null;
+        return {
+            selector: active.id
+                ? '#' + active.id
+                : '[data-prompt-card="' + active.getAttribute('data-prompt-card') + '"]',
+            start: typeof active.selectionStart === 'number' ? active.selectionStart : null,
+            end: typeof active.selectionEnd === 'number' ? active.selectionEnd : null,
+            value: active.value,
+        };
+    }
+
+    function restoreFocus(host, saved) {
+        if (!saved) return;
+        const node = host.querySelector(saved.selector);
+        if (!node || node.value !== saved.value) return;
+        if (node !== document.activeElement && typeof node.focus === 'function') {
+            try { node.focus({ preventScroll: true }); }
+            catch (err) { node.focus(); }
+        }
+        if (saved.start !== null && typeof node.setSelectionRange === 'function') {
+            try { node.setSelectionRange(saved.start, saved.end); } catch (err) {}
+        }
+    }
+
     function render() {
         const host = document.getElementById('batchCanvas');
         if (!host) return;
+        // 浮层跟着卡片走：整块重画时关掉旧菜单，避免留下悬空气泡。
+        if (typeof cardHistoryMenu !== 'undefined'
+            && cardHistoryMenu && typeof cardHistoryMenu.close === 'function') {
+            cardHistoryMenu.close();
+        }
+        if (typeof cardHoverPreview !== 'undefined'
+            && cardHoverPreview && typeof cardHoverPreview.hide === 'function') {
+            cardHoverPreview.hide();
+        }
         const top = captureCanvasScroll(host);
+        const focus = captureFocus(host);
         host.innerHTML = REGION_ORDER.map((name) => {
             const region = REGION_RENDERERS[name];
             return region ? region.render() : '';
         }).join('');
         bind(host);
+        observeLazyImagesIn(host);
         restoreCanvasScroll(host, top);
+        restoreFocus(host, focus);
     }
 
     /**
@@ -275,7 +359,16 @@ window.MagpieBatchCanvasParts.push(
     function renderRegions(names) {
         const host = document.getElementById('batchCanvas');
         if (!host) return;
+        if (typeof cardHistoryMenu !== 'undefined'
+            && cardHistoryMenu && typeof cardHistoryMenu.close === 'function') {
+            cardHistoryMenu.close();
+        }
+        if (typeof cardHoverPreview !== 'undefined'
+            && cardHoverPreview && typeof cardHoverPreview.hide === 'function') {
+            cardHoverPreview.hide();
+        }
         const top = captureCanvasScroll(host);
+        const focus = captureFocus(host);
         const list = names && names.length
             ? names
             : REGION_ORDER;
@@ -303,8 +396,10 @@ window.MagpieBatchCanvasParts.push(
             }
             // 重画之后要把监听器**挂回去** —— 节点是新的。
             if (region.bind) region.bind(host);
+            if (name === 'cards') observeLazyImagesIn(host);
         });
         restoreCanvasScroll(host, top);
+        restoreFocus(host, focus);
     }
 
     /** 把一个新区域插到它在 ``REGION_ORDER`` 里该在的位置。 */
@@ -339,23 +434,49 @@ window.MagpieBatchCanvasParts.push(
     function renderCardsOnly() {
         const host = document.getElementById('batchCanvas');
         if (!host) return;
+        if (typeof cardHistoryMenu !== 'undefined'
+            && cardHistoryMenu && typeof cardHistoryMenu.close === 'function') {
+            cardHistoryMenu.close();
+        }
         const grid = host.querySelector('.bc-cards');
         if (!grid) {
             render();
             return;
         }
         const top = captureCanvasScroll(host);
+        const focus = captureFocus(host);
+        const shown = visibleCards();
         const cols = State.gridCols === 3 ? 3
             : State.gridCols === 4 ? 4
             : State.gridCols === 6 ? 6 : 5;
         grid.className = 'bc-cards bc-cards--cols' + cols;
-        renderCardsKeyed(grid, visibleCards());
+        // 筛选 / 搜索 0 命中时给出明确提示与「清除筛选」恢复入口；
+        // 不替换 .bc-queue-head，搜索框与光标都留着。
+        const empty = host.querySelector('.bc-cards-empty');
+        if (State.cards.length && !shown.length) {
+            if (empty) {
+                empty.hidden = false;
+            } else {
+                const wrap = document.createElement('div');
+                wrap.innerHTML = '<div class="bc-empty bc-cards-empty">' +
+                    '<div class="bc-empty-title">没有符合当前筛选的卡片</div>' +
+                    '<div class="bc-empty-sub">换个筛选条件，或清除搜索词看看全部卡片。</div>' +
+                    '<div class="bc-empty-actions">' +
+                      '<button class="bc-btn bc-btn--primary" data-clear-filter="1">' +
+                        '清除筛选，显示全部</button>' +
+                    '</div></div>';
+                grid.parentNode.insertBefore(wrap.firstChild, grid);
+            }
+        } else if (empty) {
+            empty.parentNode.removeChild(empty);
+        }
+        renderCardsKeyed(grid, shown);
         renderSelectionTools(host);
         bindCardActions(host);
-        bindCardDrag(host);
         observeLazyImagesIn(host);
         bindUndoBar(host);
         restoreCanvasScroll(host, top);
+        restoreFocus(host, focus);
     }
 
     /** 勾选不重建卡片：展开或编辑过的卡片签名已变，keyed 重画也会换掉输入框。 */
@@ -435,7 +556,7 @@ window.MagpieBatchCanvasParts.push(
             '<div><b>批量画布暂时连不上后端</b>' +
             '<div class="bc-error-detail">' + esc(State.error) + '</div>' +
             '<div class="bc-error-hint">如果你刚改过代码或刚重启过服务，' +
-            '需要<b>重启 Actum 服务</b>才能生效 —— 前端资源是新的，' +
+            '需要<b>重启 Magpie 服务</b>才能生效 —— 前端资源是新的，' +
             '但后端路由还是旧的。</div></div>' +
             '<button class="bc-btn" id="bcRetry">重试</button>' +
             '</div>';
@@ -555,6 +676,82 @@ window.MagpieBatchCanvasParts.push(
      * **两种模式的草稿各自保留** —— 切走了再切回来，刚写的东西
      * 还在。切掉就没了的话，用户得多打一遍。
      */
+    /**
+     * Skill 输入栏上方的「已附参考图」条 —— 让用户在提交前直观看到
+     * 参考图池里的哪些图会作为多模态图片一起发给文本模型。
+     *
+     * 口径与 ``skillGenerate()`` 保持完全一致：整池（主图 + 人物 /
+     * 调性 / 卖点 / 旧兼容图），按池中顺序展示，不因取消勾选而漏图。
+     */
+    function skillComposerImages() {
+        normalizePoolSlotTypes();
+        const main = mainImageId();
+        const list = [];
+        if (main) {
+            list.push({
+                id: main,
+                code: '[图1]',
+                category: '四视图',
+                label: '基准主图',
+                isMain: true,
+            });
+        }
+        poolRefs().forEach((ref) => {
+            if (Number(ref.id) === Number(main)) return;
+            list.push({
+                id: ref.id,
+                code: ref.code || ('REF_' + ref.id),
+                category: poolSlotName(ref.slotType || 'ref'),
+                label: ref.label || '',
+                isMain: false,
+            });
+        });
+        return list;
+    }
+
+    function renderSkillComposerRefs() {
+        const images = skillComposerImages();
+        if (!images.length) {
+            return '<div class="bc-skill-refs bc-skill-refs--empty">' +
+                '<span class="bc-skill-refs__label">将随消息发送的图片</span>' +
+                '<span class="bc-skill-refs__empty">' +
+                  '参考图池里还没有图片 —— 上传主图或人物/调性/卖点图后会显示在这里' +
+                '</span>' +
+              '</div>';
+        }
+        return '<div class="bc-skill-refs" id="bcSkillRefs">' +
+            '<div class="bc-skill-refs__head">' +
+              '<span class="bc-skill-refs__label">将随消息发给 AI 的图片</span>' +
+              '<span class="bc-skill-refs__count">' + images.length + ' 张</span>' +
+            '</div>' +
+            '<div class="bc-skill-refs__list">' +
+              images.map((img) =>
+                '<span class="bc-skill-refs__chip' +
+                  (img.isMain ? ' bc-skill-refs__chip--main' : '') +
+                  '" title="' + esc(img.code + ' · ' + img.category +
+                      (img.label ? ' · ' + img.label : '')) +
+                  '" data-preview-ref="' + img.id + '">' +
+                  '<img class="bc-skill-refs__thumb" src="/api/thumb/' +
+                    img.id + '?w=160" alt="" loading="lazy" decoding="async">' +
+                  '<span class="bc-skill-refs__meta">' +
+                    '<span class="bc-skill-refs__code">' + esc(img.code) + '</span>' +
+                    '<span class="bc-skill-refs__cat">' + esc(img.category) + '</span>' +
+                  '</span>' +
+                '</span>'
+              ).join('') +
+            '</div>' +
+          '</div>';
+    }
+
+    /** 思考耗时文案 —— 运行中走实时秒表，结束后冻结在总耗时。 */
+    function skillElapsedText() {
+        if (!State.skillStartedAt && !State.skillElapsedMs) return '';
+        const ms = State.skillBusy
+            ? Math.max(0, Date.now() - State.skillStartedAt)
+            : State.skillElapsedMs;
+        return Math.floor(ms / 1000) + 's';
+    }
+
     function renderPromptPanel() {
         const mode = promptMode();
         const isGlobal = mode === 'global';
@@ -665,6 +862,125 @@ window.MagpieBatchCanvasParts.push(
               // （``MagpiePromptManager``）—— 全局提示词是最需要复用
               // 旧提示词的地方，用户多半已经在别处写过一遍。
               (isGlobal
+                ? '<div class="bc-skill-bar">' +
+                    '<button type="button" class="chat-skill-btn bc-skill-btn' +
+                      (State.skillName ? ' is-active' : '') +
+                      '" id="bcSkillBtn"' +
+                      (State.skillBusy ? ' disabled' : '') +
+                      ' title="' +
+                        (State.skillName
+                          ? '已选技能：' +
+                            esc(skillLabelFor(State.skillName)) + ' · 点击更换'
+                          : '选择要使用的 Skill（可不选，不选时直接在下方填写文字需求）') +
+                      '" aria-label="' +
+                        (State.skillName
+                          ? '技能（已选 1 个）' : '技能') + '">' +
+                      '<svg class="chat-skill-btn__icon" viewBox="0 0 24 24" ' +
+                        'fill="none" stroke="currentColor" stroke-width="1.9" ' +
+                        'stroke-linecap="round" stroke-linejoin="round" ' +
+                        'aria-hidden="true">' +
+                        '<rect x="3" y="3" width="7" height="7" rx="1.5"/>' +
+                        '<rect x="14" y="3" width="7" height="7" rx="1.5"/>' +
+                        '<rect x="3" y="14" width="7" height="7" rx="1.5"/>' +
+                        '<rect x="14" y="14" width="7" height="7" rx="1.5"/>' +
+                      '</svg>' +
+                      '<span class="bc-skill-btn__name">' +
+                        (State.skillName
+                          ? esc(skillLabelFor(State.skillName))
+                          : '选择 Skill') +
+                      '</span>' +
+                      '<span class="bc-skill-btn__caret">▾</span>' +
+                      (State.skillName
+                        ? '<span class="chat-skill-btn__badge">1</span>'
+                        : '') +
+                    '</button>' +
+                    '<span class="bc-skill-bar__model" id="bcSkillModel" ' +
+                      'title="图库助手当前配置的文本模型（设置 → 模型预设 → 文本）">' +
+                      '文本模型：' +
+                      esc(State.textModelName ||
+                          String(State.textModel || '').split('::').pop() ||
+                          '默认') +
+                    '</span>' +
+                    '<button class="bc-btn bc-btn--primary bc-skill-generate" ' +
+                      'id="bcSkillGenerate"' +
+                      (!State.skillBusy
+                        && (String(State.skillInput || '').trim()
+                            || (State.skillName
+                                && (poolRefs().length || mainImageId()))
+                            ? '' : ' disabled')) +
+                      ' title="' +
+                      (State.skillName
+                        ? '按选中的 Skill 生成提示词并自动裂变成卡片'
+                        : (String(State.skillInput || '').trim()
+                            ? '直接按下方文字需求生成提示词并裂变成卡片（不使用 Skill）'
+                            : '填写下方文字需求就能直接生成（Skill 可不选），'
+                              + '或先选一个 Skill')) + '">' +
+                      (State.skillBusy ? '生成中…' : '生成并裂变') +
+                    '</button>' +
+                    (State.skillBusy
+                      ? '<button class="bc-btn bc-skill-stop" ' +
+                        'id="bcSkillStop">停止</button>'
+                      : '') +
+                  '</div>' +
+                  // 对话式补充要求输入栏 —— 它只喂给选中的 Skill，
+                  // 不碰全局提示词（全局提示词是给卡片拼提示词用的）。
+                  '<div class="bc-skill-composer">' +
+                    renderSkillComposerRefs() +
+                    '<textarea class="bc-skill-composer__input" ' +
+                      'id="bcSkillInput" rows="2" ' +
+                      (State.skillBusy ? ' disabled' : '') +
+                      ' placeholder="' +
+                      (State.skillName
+                        ? '给「' + esc(skillLabelFor(State.skillName)) +
+                          '」补充要求，例如：保持白色背景，[图1] 的产品不变…'
+                        : '写下这次生成的要求，例如：保持白色背景，[图1] 的产品不变…（可不选 Skill）') +
+                      '">' + esc(State.skillInput || '') + '</textarea>' +
+                    '<div class="bc-skill-composer__foot">' +
+                      '<span class="bc-skill-composer__hint">' +
+                        '只对本次生成生效，不会改动全局提示词与卡片' +
+                      '</span>' +
+                      (State.skillBusy
+                        ? '<button type="button" class="bc-btn bc-skill-stop" ' +
+                          'id="bcSkillComposerStop">停止</button>'
+                        : '') +
+                    '</div>' +
+                  '</div>' +
+                  (State.skillThinking || State.skillPreview || State.skillBusy
+                    ? '<div class="bc-skill-stream' +
+                        (State.skillBusy ? ' is-live' : '') +
+                        '" id="bcSkillStream">' +
+                        '<button type="button" class="bc-skill-stream__head' +
+                          (State.skillBusy ? ' is-live' : '') +
+                          '" id="bcSkillThinkingHead">' +
+                          '<span class="bc-skill-stream__dot' +
+                            (State.skillBusy ? ' is-running' : '') +
+                            '"></span>' +
+                          '<span class="bc-skill-stream__label">' +
+                            (State.skillBusy
+                              ? (State.skillThinking ? '思考中…'
+                                : '等待模型响应…')
+                              : (State.skillThinking ? '已思考'
+                                : '生成过程')) +
+                          '</span>' +
+                          '<span class="bc-skill-stream__elapsed">' +
+                            skillElapsedText() +
+                          '</span>' +
+                          '<span class="bc-skill-stream__arrow">' +
+                            (State.skillThinkingOpen ? '▾' : '▸') +
+                          '</span>' +
+                        '</button>' +
+                        (State.skillThinkingOpen
+                          ? '<div class="bc-skill-stream__body">' +
+                              '<div class="bc-skill-stream__thinking">' +
+                                esc(State.skillThinking || '') + '</div>' +
+                              '<div class="bc-skill-stream__preview">' +
+                                esc(State.skillPreview || '') + '</div>' +
+                            '</div>'
+                          : '') +
+                      '</div>'
+                    : '')
+                : '') +
+              (isGlobal
                 ? '<div class="bc-var-row">' +
                     '<button class="bc-var-btn bc-var-btn--lib" ' +
                       'data-open-prompt-library ' +
@@ -706,11 +1022,15 @@ window.MagpieBatchCanvasParts.push(
                       '</select>' +
                       '<button class="bc-btn bc-btn--primary" ' +
                         'id="bcApplyGlobalPrompt"' +
-                        (text.trim() ? '' : ' disabled') + '>' +
-                        (auto ? '立即同步' : '应用到全部卡片') +
+                        ((text.trim() && !State.applyingGlobalPrompt)
+                          ? '' : ' disabled') + '>' +
+                        (State.applyingGlobalPrompt ? '应用中…'
+                          : (auto ? '立即同步' : '应用到全部卡片')) +
                       '</button>'
                     : '<button class="bc-btn" id="bcFissure"' +
-                      (text.trim() ? '' : ' disabled') + '>裂变成卡片</button>' +
+                      ((text.trim() && !State.fissionBusy)
+                        ? '' : ' disabled') + '>' +
+                      (State.fissionBusy ? '拆分中…' : '裂变成卡片') + '</button>' +
                       // 「AI 裂变」—— 跟上面的「裂变成卡片」是**两件事**：
                       //
                       //   * 裂变成卡片 = **纯本地拆分**，把已经写好的提示词
@@ -720,13 +1040,13 @@ window.MagpieBatchCanvasParts.push(
                       //
                       '<button class="bc-btn bc-btn--primary" ' +
                         'id="bcAiFission"' +
-                        (poolRefs().length || mainImageId()
-                          ? '' : ' disabled') +
+                        ((poolRefs().length || mainImageId())
+                          && !State.fissionBusy ? '' : ' disabled') +
                         ' title="' +
                         (poolRefs().length || mainImageId()
                           ? '让模型看着图池写出新的提示词，并裂变成卡片'
                           : '先给画布配一张基准主图或参考图') + '">' +
-                        'AI 裂变</button>' +
+                        (State.fissionBusy ? '裂变中…' : 'AI 裂变') + '</button>' +
                       // 裂几张 —— 一个窄数字框，挨着按钮。
                       //
                       // 它默认**禁用**：没配图的时候裂变不出东西，
@@ -886,7 +1206,10 @@ window.MagpieBatchCanvasParts.push(
         if (!count && running) label = '生成中 (' + running + ')';
         return {
             label: State.generating ? '提交中…' : label,
-            disabled: State.generating || !count,
+            disabled: State.generating
+                || State.applyingGlobalPrompt
+                || State.fissionBusy
+                || !count,
             title: rerun ? '重新生成所有卡片，保留历史结果'
                 : !State.cards.length ? '请先新增卡片' : '仅提交待生成和失败的卡片',
         };
@@ -949,138 +1272,64 @@ window.MagpieBatchCanvasParts.push(
             '</div>');
     }
 
+    /**
+     * 固定槽位矩阵的行配置（与「一键出图」参考实现对齐）。
+     *
+     * 四视图直接落 State.pool.mainImageId（@图1 锚点不变）；
+     * 其余槽位落在 refs[].slotType，全部沿用 selected 参与既有
+     * 卡片配对与助手同步。
+     */
+    const POOL_SLOT_CONFIG = {
+        fourView: {
+            step: '1. 四视图', hint: '必填 · 锁定造型细节',
+            required: true, badge: 'bg-violet-600',
+        },
+        person: {
+            step: '2. 人物', hint: '可选 · 支持多张',
+            required: false, badge: 'bg-amber-600',
+        },
+        mood: {
+            step: '3. 调性图', hint: '可选 · 支持多张',
+            required: false, badge: 'bg-teal-600',
+        },
+        sellingPoint: {
+            step: '4. 卖点图', hint: '必填 ≥1 张',
+            required: true, badge: 'bg-indigo-600',
+        },
+    };
+
+    function poolSlotName(type) {
+        const cfg = POOL_SLOT_CONFIG[type];
+        return cfg ? cfg.step.replace(/^\d+\.\s*/, '') : '参考图';
+    }
+
+    function poolEmptyLabel(type, keys, key) {
+        return poolSlotName(type) + (keys.indexOf(key) + 1);
+    }
+
     function renderRefPool() {
         const mainId = mainImageId();
-
-        // 主图槽 —— 空的时候给两个入口（从图库挑 / 直接上传），
-        // 有图的时候在角上留一个「上传」用来**换**主图。
-        //
-        // 之前这个槽只能「从图库挑」—— 用户手里有现成的主图文件时，
-        // 得先自己去图库导入一趟才能用，手上传的图完全进不来。
-        const main = mainId
-            ? '<div class="bc-main-slot">' +
-                '<div class="bc-slot-label">基准主图 · <b>@图1</b>' +
-                  '<span class="bc-slot-sub">所有卡片共用</span></div>' +
-                '<img class="bc-slot-img" src="/api/thumb/' +
-                    mainId + '?w=200" alt="" loading="lazy" decoding="async">' +
-                '<button class="bc-slot-clear" data-clear-main="1" ' +
-                    'title="取消基准主图">✕</button>' +
-                // 有图的时候，「上传」用来**换掉**这张主图。
-                // 按钮放在图**下面**而不是压在图上 —— 压着会挡住
-                // 用户看主图内容（主图是要照着看的）。
-                '<div class="bc-slot-actions">' +
-                  '<button class="bc-btn bc-btn--mini" ' +
-                    'data-pick-main="1" title="从图库里换一张基准主图">' +
-                    '换主图</button>' +
-                  '<button class="bc-btn bc-btn--mini" data-upload-main="1" ' +
-                    'title="上传本地图片，换掉现在的基准主图">上传</button>' +
-                '</div>' +
-              '</div>'
-            : '<div class="bc-main-slot bc-main-slot--empty">' +
-                '<div class="bc-slot-label">基准主图 · @图1</div>' +
-                '<div class="bc-slot-hint">从图库挑一张，或直接上传</div>' +
-                '<div class="bc-slot-actions">' +
-                  '<button class="bc-btn bc-btn--mini" data-pick-main="1" ' +
-                    'title="从图库里挑一张当基准主图">从图库挑</button>' +
-                  '<button class="bc-btn bc-btn--mini" data-upload-main="1" ' +
-                    'title="上传本地图片当基准主图">上传</button>' +
-                '</div>' +
-              '</div>';
-
-        // 参考图的编号要跟提示词里的「图N」对上 ——
-        // 图1 永远是基准主图，参考图从图2 开始排。
-        // 主图如果也在池子里（图库选的主图），它占着图1，
-        // 参考图就整体后移一位。
+        normalizePoolSlotTypes();
         const all = poolRefs();
-        const pool = all.filter((ref) => ref.id !== mainId);
-        const offset = all.length - pool.length;
-
-        // 所有图都走**横向缩略图**排列 —— 不再按 A+ 分组竖排。
-        //
-        // 以前 A+ 走竖向长条，是因为亚马逊的 A+ 模块本来是「一条长图被
-        // 切成若干段」，竖着接起来能还原那条版式。但用户明确说了：
-        // **入库之后放到画布里的时候不需要长图显示，单张参考横向缩略图
-        // 排列就行**。竖排长条在画布里占地方太大，而且画布里这些图是
-        // 「参考」，不是「版式示意」—— 用户要的是一眼扫过整池。
-        //
-        // 点一下参考图 = **切换选中态** —— 只勾选的部分参与批量生成。
-        const refCell = (ref, index) => {
-            const picked = ref.selected !== false;
-            // 「→ 卡片 #N」按**实际绑定**算，不按下标 —— 删掉一张参考图
-            // 时，后面的卡片绑的是谁还是谁，编号不会整体前移。
-            //
-            // 每张卡的引用表里存的是图库 id，所以拿 ref.id 去对。
-            const pairedSlots = State.cards
-                .filter((card) => cardRefIds(card).indexOf(Number(ref.id)) >= 0)
-                .map((card) => card.slot)
-                .filter((slot) => typeof slot === 'number');
-            const targetText = pairedSlots.length
-                ? '→ 卡片 ' + pairedSlots.map((slot) => '#' + slot).join(' ')
-                : '→ 未配对';
-            return '<div class="bc-ref' + (picked ? '' : ' is-off') + '" ' +
-                'data-ref-id="' + ref.id + '" data-toggle-ref="' + ref.id +
-                '" data-ref-index="' + index + '" draggable="true" ' +
-                'role="button" tabindex="0" title="' +
-                (picked ? '点击取消选用' : '点击选用这张参考图') + '">' +
-              // 编号徽章说清两件事：它是**第几张参考图**（池子里的位置），
-              // 以及它会配出**第几张卡**。
-              //
-              // 关键：徽章上写的是「参考 #N」，**不是**「图N」——
-              // 提示词里能用的变量只有「@图1」（基准主图）和「@图2」
-              // （这张卡配上的那张参考图）。参考图是**轮流**的：每张卡
-              // 拿到的那张都叫「@图2」。
-              //
-              // 以前这里写「@图2」「@图3」「@图4」—— 于是用户在提示词里
-              // 写「把图一换成图二」，池子这边却是「@图3」，两套说法
-              // 指的不是一回事。现在只有「参考 #N」这一个口径，
-              // 跟提示词里的「@图1 / @图2」彻底分开。
-              '<div class="bc-ref-head">' +
-                '<span class="bc-ref-code">参考 #' + (index + 1) + '</span>' +
-                '<span class="bc-ref-target">' + targetText + '</span>' +
-              '</div>' +
-              '<img class="bc-ref-img" src="/api/thumb/' + ref.id +
-                  '?w=160" alt="" loading="lazy" decoding="async">' +
-              '<span class="bc-ref-label">' + esc(ref.label || '') + '</span>' +
-              '<span class="bc-ref-code bc-ref-code--alt">' +
-                  esc(ref.code || '') + '</span>' +
-              '<span class="bc-ref-check">' + (picked ? '✓' : '') + '</span>' +
-              '<button class="bc-ref-del" data-del-ref="' + ref.id +
-                  '" title="移除">✕</button>' +
-              // 这一格**自己也能换图** —— 两个入口：上传 / 从图库挑。
-              //
-              // 样式跟**基准主图**那套一样 —— 缩略图**下方**的一行
-              // 小按钮，而不是压在图上的角标。角标会挡住图（用户得
-              // 看清这张参考图长什么样），而且位置跟主图的按钮对不上。
-              //
-              // 两个入口都在这一行里，所以点它们**不能**顺手把这一格
-              // 的「选中态」切了 —— 事件绑定里要拦一下。
-              '<div class="bc-slot-actions bc-ref-actions">' +
-                '<button class="bc-btn bc-btn--mini" ' +
-                  'data-pick-ref="' + ref.id + '" ' +
-                  'title="从图库里挑一张图，替换这一格参考图">' +
-                  '从图库挑</button>' +
-                '<button class="bc-btn bc-btn--mini" ' +
-                  'data-upload-ref="' + ref.id + '" ' +
-                  'title="上传一张图，替换这一格参考图">上传</button>' +
-                '<button class="bc-btn bc-btn--mini" ' +
-                  'data-preview-ref="' + ref.id + '" ' +
-                  'title="查看大图">预览</button>' +
-                '<button class="bc-btn bc-btn--mini" ' +
-                  'data-set-main="' + ref.id + '" ' +
-                  'title="把这张设为基准主图（@图1）">设为图1</button>' +
-              '</div>' +
-            '</div>';
-        };
-
-        const cells = pool.map((ref, index) => refCell(ref, index)).join('');
-
-        // 同步状态胶囊 —— 它回答的是「助手那边现在看到的是不是这一批」。
-        //
-        // 前面那个圆点**不用字符**（● / ○）—— 那两个是 Unicode
-        // 符号，字体缺字形时会掉成豆腐块（乱码）。改成一个 CSS
-        // 画的小圆点（``.bc-pool-sync__dot``），形状由我们决定，
-        // 任何机器上都一样。
+        const legacy = all.filter((ref) => ref.slotType === 'ref');
+        const byType = (type) => all.filter((ref) => ref.slotType === type);
         const active = selectedRefs();
+
+        // 组合公式 —— 「1 四视图 @图1 × N 参考图 @图2 = 点「+ 新增卡片」配对」。
+        // 数的是被勾选的全部参考图（人物/调性/卖点/旧兼容图），它们在
+        // card.params.refs 里都充当 @图2，口径与下游保持一致。
+        const refTotal = active.filter(
+            (ref) => Number(ref.id) !== Number(mainId)).length;
+        const formula = '<span class="bc-pool-formula">' +
+            '<span class="bc-pool-formula__main">1 四视图 @图1</span>' +
+            '<span class="bc-pool-formula__op">×</span>' +
+            '<span class="bc-pool-formula__refs">' + refTotal +
+              ' 参考图 @图2</span>' +
+            '<span class="bc-pool-formula__op">=</span>' +
+            '<span class="bc-pool-formula__cards">点「+ 新增卡片」配对</span>' +
+            '</span>';
+
+        // 同步状态胶囊 —— 回答「助手那边现在看到的是不是这一批」。
         const syncPill = '<span class="bc-pool-sync' +
             (active.length ? ' is-on' : '') + '">' +
             '<span class="bc-pool-sync__dot" aria-hidden="true"></span>' +
@@ -1091,44 +1340,231 @@ window.MagpieBatchCanvasParts.push(
                     : '等待提取图片入池') +
             '</span>';
 
-        // 组合公式 —— 把「1 张主图 × N 张参考图 = N 张卡片」写出来。
-        //
-        // 为什么要有：之前池子里写「图2」「图3」，提示词里写
-        // 「把图一换成图二」，两边说的是不同的东西 —— 第 2 张卡
-        // （图1 + 图3）就自相矛盾了。公式把「谁配谁」一次说清：
-        // **主图恒为 @图1**，参考图**轮流**充当 @图2。
-        //
-        // 数的是**参考图**（``pool`` 里那些），**不含主图** —— 主图
-        // 已经被左边那个槽单独列出来了，公式里数一遍就变成 2 张主图。
-        const refTotal = pool.filter((ref) => ref.selected !== false).length;
-        const formula = '<span class="bc-pool-formula">' +
-            '<span class="bc-pool-formula__main">1 主图 @图1</span>' +
-            '<span class="bc-pool-formula__op">×</span>' +
-            '<span class="bc-pool-formula__refs">' + refTotal +
-              ' 参考图 @图2</span>' +
-            '<span class="bc-pool-formula__op">=</span>' +
-            '<span class="bc-pool-formula__cards">点「+ 新增卡片」配对</span>' +
-            '</span>';
+        const summary =
+            '四视图 <b>' + (mainId ? '1/1' : '0/1') + '</b>' +
+            ' · 人物 <b>' + byType('person').length + '</b>' +
+            ' · 调性图 <b>' + byType('mood').length + '</b>' +
+            ' · 卖点图 <b>' + byType('sellingPoint').length + '</b>' +
+            (legacy.length ? ' · 旧参考图 <b>' + legacy.length + '</b>' : '');
+
+        // 「→ 卡片 #N」按**实际绑定**算，不按下标。
+        const pairedText = (id) => {
+            const paired = State.cards
+                .filter((card) => cardRefIds(card).indexOf(Number(id)) >= 0)
+                .map((card) => card.slot)
+                .filter((slot) => typeof slot === 'number');
+            return paired.length
+                ? '→ 卡片 ' + paired.map((slot) => '#' + slot).join(' ')
+                : '→ 未配对';
+        };
+
+        // 第 1 行：四视图（单张必填，直接绑定 mainImageId）。
+        const fourViewRow =
+            '<div class="bc-slot-row bc-slot-row--fourView">' +
+              '<div class="bc-slot-row__head">' +
+                '<span class="bc-slot-row__step bc-slot-row__step--fourView">1. 四视图</span>' +
+                '<span class="bc-slot-row__req">必填</span>' +
+                '<span class="bc-slot-row__hint">锁定造型细节</span>' +
+              '</div>' +
+              '<div class="bc-slot-row__cells">' +
+                (mainId
+                  ? '<div class="bc-slot-cell bc-slot-cell--filled bc-slot-cell--fourView">' +
+                      '<div class="bc-slot-cell__head">' +
+                        '<span class="bc-slot-cell__badge bc-slot-cell__badge--fourView">四视图</span>' +
+                        '<span class="bc-slot-cell__target">' + pairedText(mainId) + '</span>' +
+                      '</div>' +
+                      '<div class="bc-slot-cell__img-wrap" data-preview-ref="' + mainId +
+                          '" title="查看大图">' +
+                        '<img class="bc-ref-img" src="/api/thumb/' + mainId +
+                          '?w=160" alt="" loading="lazy" decoding="async">' +
+                      '</div>' +
+                      '<div class="bc-slot-cell__actions">' +
+                        '<button class="bc-btn bc-btn--mini" data-upload-main="1" ' +
+                          'title="上传本地图片替换四视图">本地</button>' +
+                        '<button class="bc-btn bc-btn--mini" data-pick-main="1" ' +
+                          'title="从图库挑一张替换四视图">图库</button>' +
+                      '</div>' +
+                      '<span class="bc-slot-cell__alt" title="' +
+                        esc((all.find((r) => Number(r.id) === Number(mainId)) || {}).label || '') +
+                        '">' + esc((all.find((r) => Number(r.id) === Number(mainId)) || {}).code || '') +
+                        '</span>' +
+                      '<button class="bc-ref-del" data-clear-main="1" ' +
+                        'title="移除四视图">✕</button>' +
+                    '</div>'
+                  : '<div class="bc-slot-cell bc-slot-cell--empty bc-slot-cell--fourView">' +
+                      '<div class="bc-slot-cell__head">' +
+                        '<span class="bc-slot-cell__empty-title">四视图 · @图1</span>' +
+                      '</div>' +
+                      '<div class="bc-slot-cell__placeholder">正/侧/背/俯多角度外观参考</div>' +
+                      '<div class="bc-slot-cell__actions">' +
+                        '<button class="bc-btn bc-btn--mini" data-upload-main="1" ' +
+                          'title="上传本地图片作为四视图">本地</button>' +
+                        '<button class="bc-btn bc-btn--mini" data-pick-main="1" ' +
+                          'title="从图库挑一张作为四视图">图库</button>' +
+                      '</div>' +
+                    '</div>') +
+              '</div>' +
+            '</div>';
+
+        // 第 2~4 行：人物 / 调性图 / 卖点图（多张槽位 + 末尾动态添加卡槽）。
+        const renderSlotRow = (type) => {
+            const cfg = POOL_SLOT_CONFIG[type];
+            const refs = byType(type);
+            const emptyKeys = poolEmptySlotKeys(type);
+            const cells = refs.map((ref, index) => {
+                const picked = ref.selected !== false;
+                const label = poolSlotName(type) + (index + 1);
+                return '<div class="bc-slot-cell bc-slot-cell--filled bc-slot-cell--' + type +
+                    (picked ? '' : ' is-off') + '" ' +
+                    'data-ref-id="' + ref.id + '"' +
+                    ' data-toggle-ref="' + ref.id + '"' +
+                    ' data-ref-index="' + index + '"' +
+                    ' data-slot-type="' + type + '"' +
+                    ' draggable="true" role="button" tabindex="0"' +
+                    ' title="' + (picked ? '点击取消选用' : '点击选用') + '">' +
+                  '<div class="bc-slot-cell__head">' +
+                    '<span class="bc-slot-cell__badge bc-slot-cell__badge--' + type + '">' +
+                      label + '</span>' +
+                    '<span class="bc-slot-cell__target">' + pairedText(ref.id) + '</span>' +
+                    '<button class="bc-ref-del" data-del-ref="' + ref.id +
+                      '" title="移除">✕</button>' +
+                  '</div>' +
+                  '<div class="bc-slot-cell__img-wrap" data-preview-ref="' + ref.id +
+                      '" title="查看大图">' +
+                    '<img class="bc-ref-img" src="/api/thumb/' + ref.id +
+                      '?w=160" alt="" loading="lazy" decoding="async">' +
+                    '<span class="bc-ref-check">' + (picked ? '✓' : '') + '</span>' +
+                  '</div>' +
+                      '<div class="bc-slot-cell__actions">' +
+                        '<button class="bc-btn bc-btn--mini" data-upload-ref="' + ref.id +
+                          '" data-slot-type="' + type + '" ' +
+                          'title="上传本地图片替换这一格">本地</button>' +
+                        '<button class="bc-btn bc-btn--mini" data-pick-ref="' + ref.id +
+                          '" data-slot-type="' + type + '" ' +
+                          'title="从图库挑一张替换这一格">图库</button>' +
+                      '</div>' +
+                      '<span class="bc-slot-cell__alt" title="' + esc(ref.label || '') +
+                        '">' + esc(ref.code || '') + '</span>' +
+                      '<button class="bc-slot-cell__set-main" data-set-main="' + ref.id +
+                        '" title="设为四视图（@图1）">设为图1</button>' +
+                    '</div>';
+                  }).join('');
+
+            const emptyCells = emptyKeys.map((key) =>
+                '<div class="bc-slot-cell bc-slot-cell--empty bc-slot-cell--' + type + '"' +
+                ' data-slot-type="' + type + '" data-slot-key="' + key + '">' +
+                  '<div class="bc-slot-cell__head">' +
+                    '<span class="bc-slot-cell__empty-title">' +
+                      poolEmptyLabel(type, emptyKeys, key) + '</span>' +
+                    '<button class="bc-ref-del bc-ref-del--plain" data-slot-remove="' + key +
+                      '" data-slot-type="' + type + '" title="删除空槽位">✕</button>' +
+                  '</div>' +
+                  '<div class="bc-slot-cell__placeholder">待添加素材</div>' +
+                  '<div class="bc-slot-cell__actions">' +
+                    '<button class="bc-btn bc-btn--mini" data-slot-upload="' + key +
+                      '" data-slot-type="' + type + '">本地</button>' +
+                    '<button class="bc-btn bc-btn--mini" data-slot-pick="' + key +
+                      '" data-slot-type="' + type + '">图库</button>' +
+                  '</div>' +
+                '</div>'
+            ).join('');
+
+            return '<div class="bc-slot-row bc-slot-row--' + type + '">' +
+              '<div class="bc-slot-row__head">' +
+                '<span class="bc-slot-row__step bc-slot-row__step--' + type + '">' +
+                  cfg.step + '</span>' +
+                '<span class="bc-slot-row__count bc-slot-row__count--' + type + '">' +
+                  refs.length + '</span>' +
+                '<span class="bc-slot-row__hint' +
+                  (cfg.required ? ' bc-slot-row__hint--required' : '') + '">' +
+                  cfg.hint + '</span>' +
+              '</div>' +
+              '<div class="bc-slot-row__cells">' + cells + emptyCells +
+                '<button class="bc-slot-add bc-slot-add--' + type + '"' +
+                ' data-slot-add="' + type + '"' +
+                ' title="添加一格' + poolSlotName(type) + '槽位">' +
+                  '<span class="bc-slot-add__plus">+</span>' +
+                  '<span class="bc-slot-add__text">添加</span>' +
+                '</button>' +
+              '</div>' +
+            '</div>';
+        };
+
+        // 兼容行 —— 旧池子 / 助手 / Amazon 提取写入的 slotType='ref'，
+        // 不强制迁移，仍可勾选、配对、拖放，也能一键归入卖点图。
+        const legacyRow = legacy.length
+            ? '<div class="bc-slot-row bc-slot-row--legacy">' +
+                '<div class="bc-slot-row__head">' +
+                '<span class="bc-slot-row__step bc-slot-row__step--legacy">旧参考图（兼容）</span>' +
+                '<span class="bc-slot-row__hint">' + legacy.length +
+                  ' 张 · 沿用 @图1/@图2 配对</span>' +
+                legacy.map((ref, index) =>
+                    '<button class="bc-btn bc-btn--mini bc-legacy-migrate"' +
+                    ' data-migrate-legacy="' + ref.id + '"' +
+                    ' title="把这张旧参考图归入指定槽位">归入' +
+                    esc(ref.category || '卖点图') + '</button>'
+                ).join('') +
+                (legacy.length > 1
+                    ? '<button class="bc-btn bc-btn--mini bc-legacy-migrate"' +
+                      ' data-migrate-legacy="all"' +
+                      ' title="把全部旧参考图归入卖点图槽位">全部归入卖点图</button>'
+                    : '') +
+              '</div>' +
+              '<div class="bc-slot-row__cells">' +
+                  legacy.map((ref, index) => {
+                    const picked = ref.selected !== false;
+                    return '<div class="bc-slot-cell bc-slot-cell--filled bc-slot-cell--legacy' +
+                      (picked ? '' : ' is-off') + '"' +
+                      ' data-ref-id="' + ref.id + '"' +
+                      ' data-toggle-ref="' + ref.id + '"' +
+                      ' data-ref-index="' + index + '"' +
+                      ' data-slot-type="ref"' +
+                      ' draggable="true" role="button" tabindex="0"' +
+                      ' title="' + (picked ? '点击取消选用' : '点击选用') + '">' +
+                      '<div class="bc-slot-cell__head">' +
+                        '<span class="bc-slot-cell__badge bc-slot-cell__badge--legacy">参考 #' +
+                          (index + 1) + '</span>' +
+                        '<span class="bc-slot-cell__target">' + pairedText(ref.id) + '</span>' +
+                        '<button class="bc-ref-del" data-del-ref="' + ref.id +
+                          '" title="移除">✕</button>' +
+                      '</div>' +
+                      '<div class="bc-slot-cell__img-wrap" data-preview-ref="' + ref.id +
+                        '" title="查看大图">' +
+                        '<img class="bc-ref-img" src="/api/thumb/' + ref.id +
+                          '?w=160" alt="" loading="lazy" decoding="async">' +
+                        '<span class="bc-ref-check">' + (picked ? '✓' : '') + '</span>' +
+                      '</div>' +
+                      '<div class="bc-slot-cell__actions">' +
+                        '<button class="bc-btn bc-btn--mini" data-pick-ref="' + ref.id +
+                          '" data-slot-type="ref" title="从图库替换">本地</button>' +
+                        '<button class="bc-btn bc-btn--mini" data-upload-ref="' + ref.id +
+                          '" data-slot-type="ref" title="上传替换">图库</button>' +
+                      '</div>' +
+                      '<span class="bc-slot-cell__alt" title="' + esc(ref.label || '') +
+                        '">' + esc(ref.code || '') + '</span>' +
+                      '<button class="bc-slot-cell__set-main" data-set-main="' + ref.id +
+                        '" title="设为四视图（@图1）">设为图1</button>' +
+                    '</div>';
+                  }).join('') +
+              '</div>' +
+            '</div>'
+            : '';
 
         return (
             '<div class="bc-refpool" data-bc-region="refpool">' +
               '<div class="bc-refpool-head">' +
-                '<span class="bc-refpool-title">参考图池</span>' +
-                formula +
-                syncPill +
+                '<div class="bc-refpool-head__left">' +
+                  '<span class="bc-refpool-title">参考图池 · 按固定槽位上传素材</span>' +
+                  formula +
+                  '<span class="bc-refpool-summary">' + summary + '</span>' +
+                  syncPill +
+                '</div>' +
                 '<span class="bc-refpool-actions">' +
-                  // 头部只留三个**常用**动作，其余收进「⋯」菜单。
-                  //
-                  // 换主图直接在左边的主图槽里操作；加参考图点队列
-                  // 末尾的「+ 添加参考图」卡槽。
                   '<button class="bc-btn bc-btn--ghost" id="bcCiteAll"' +
-                    ' title="把基准主图和整池参考图一起钉到图库助手，' +
-                    '好让助手照着它们写提示词">' +
+                    ' title="把四视图和整池参考图一起钉到图库助手">' +
                     '一键引用到图库助手</button>' +
                   '<button class="bc-btn bc-btn--ghost" id="bcSelectAll">' +
                     '全选参考图</button>' +
-                  // 「清空参考图」—— 一个**破坏性**动作，所以排在
-                  // 最右边、跟别的按钮隔开一点。
                   '<button class="bc-btn bc-btn--ghost bc-btn--danger-ghost" ' +
                     'id="bcClearPool" title="清空整池参考图">' +
                     '清空参考图</button>' +
@@ -1137,41 +1573,23 @@ window.MagpieBatchCanvasParts.push(
                       'title="更多">⋯</button>' +
                     '<span class="bc-pool-more__menu">' +
                       '<button class="bc-btn bc-btn--ghost" id="bcPickMain">' +
-                        '从图库选主图</button>' +
+                        '从图库选四视图</button>' +
                       '<button class="bc-btn bc-btn--ghost" id="bcPickRef">' +
-                        '从图库挑参考图</button>' +
+                        '从图库挑卖点图</button>' +
                       '<button class="bc-btn bc-btn--ghost" id="bcUploadRef">' +
-                        '上传参考图</button>' +
+                        '上传卖点图</button>' +
                     '</span>' +
                   '</span>' +
                 '</span>' +
               '</div>' +
-              '<div class="bc-refpool-body">' + main +
-                // 中间的「×」—— 把「谁配谁」说出来。
-                '<div class="bc-pool-op" aria-hidden="true">×</div>' +
-                cells +
-                // 末尾的**大虚线卡槽** —— 这就是「加参考图」的入口。
-                //
-                // 之前是一个小小的「+」圆按钮，夹在一堆缩略图中间，
-                // 用户得盯着看才找得到。现在它跟参考图**一样大**，
-                // 位置固定在队列末尾 —— 想加图，眼睛往右一移就到了。
-                //
-                // 槽里给**两个**入口（从图库挑 / 上传）—— 两个都要：
-                // 用户手里有文件就用上传，没文件就从图库里挑。
-                '<div class="bc-add-slot" ' +
-                  'title="添加一张参考图到池子 —— 加图本身不会建卡，' +
-                  '点上方「+ 新增卡片」会把池子里的图配到新卡上">' +
-                  '<span class="bc-add-slot__icon">+</span>' +
-                  '<span class="bc-add-slot__title">添加参考图 (@图2)</span>' +
-                  '<span class="bc-add-slot__hint">加入参考图池；' +
-                    '点「+ 新增卡片」配对建卡</span>' +
-                  '<div class="bc-add-slot__actions">' +
-                    '<button class="bc-btn bc-btn--mini" data-add-ref-pick="1" ' +
-                      'title="从图库里挑一张当参考图">从图库挑</button>' +
-                    '<button class="bc-btn bc-btn--mini" data-add-ref-upload="1" ' +
-                      'title="上传一张本地图片当参考图">上传</button>' +
-                  '</div>' +
+              '<div class="bc-refpool-body bc-refpool-body--slots">' +
+                '<div class="bc-slot-grid">' +
+                  fourViewRow +
+                  renderSlotRow('person') +
+                  renderSlotRow('mood') +
+                  renderSlotRow('sellingPoint') +
                 '</div>' +
+                legacyRow +
               '</div>' +
             '</div>');
     }

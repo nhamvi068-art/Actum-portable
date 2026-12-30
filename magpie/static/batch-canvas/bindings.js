@@ -299,6 +299,13 @@ window.MagpieBatchCanvasParts.push(
             autoToggle.checked = State.autoSyncGlobal !== false;
             autoToggle.addEventListener('change', () => {
                 State.autoSyncGlobal = !!autoToggle.checked;
+                // 打开实时同步时取消排队的自动保存，避免它与手动同步打架。
+                if (State._globalPromptTimer) {
+                    window.clearTimeout(State._globalPromptTimer);
+                    State._globalPromptTimer = null;
+                    State._globalPromptVersion =
+                        (State._globalPromptVersion || 0) + 1;
+                }
                 if (State.autoSyncGlobal) {
                     // 刚打开开关 —— 立刻把当前这一版同步过去，
                     // 否则用户会以为「开了就该生效」却什么都没发生。
@@ -362,6 +369,7 @@ window.MagpieBatchCanvasParts.push(
     function saveGlobalPrompt() {
         clearTimeout(State._globalPromptTimer);
         State._globalPromptTimer = setTimeout(() => {
+            State._globalPromptTimer = null;
             if (!State.canvasId) {
                 // 还没有画布 —— 先建一个，提示词才有地方放。
                 ensureCanvas()
@@ -371,8 +379,21 @@ window.MagpieBatchCanvasParts.push(
                     });
                 return;
             }
+            const canvasId = State.canvasId;
+            if (State._globalPromptSaving) {
+                // 上一版还在飞 —— 等它落地再发**当前**这一版，
+                // 避免两个 PATCH 在服务端乱序、旧版本盖掉新版本。
+                State._globalPromptTimer = setTimeout(() => {
+                    State._globalPromptTimer = null;
+                    saveGlobalPrompt();
+                }, 500);
+                return;
+            }
+            State._globalPromptSaving = true;
+            const version = (State._globalPromptVersion || 0) + 1;
+            State._globalPromptVersion = version;
             const auto = State.autoSyncGlobal !== false;
-            api('/api/batch/canvases/' + encodeURIComponent(State.canvasId)
+            api('/api/batch/canvases/' + encodeURIComponent(canvasId)
                 + '/global-prompt', {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
@@ -388,16 +409,24 @@ window.MagpieBatchCanvasParts.push(
                     mode: globalPromptMode(),
                 }),
             }).then((data) => {
+                State._globalPromptSaving = false;
+                // 打字过程中会有多个版本并发落库 —— 只认最新的那一版，
+                // 旧响应不得触发 loadCanvas 覆盖新的 State.globalPrompt。
+                if (version !== State._globalPromptVersion
+                    || String(State.canvasId || '') !== String(canvasId)) return;
                 if (!auto) return;
                 // 同步过之后卡片的内容变了 —— 把它们拉回来重画。
                 const changed = (data && data.changed) || 0;
                 if (changed) {
-                    loadCanvas(State.canvasId);
+                    loadCanvas(canvasId);
                 } else {
                     // 标记要更新（「已套用到全部卡片」该亮起来了）。
                     scheduleRender();
                 }
             }).catch((err) => {
+                State._globalPromptSaving = false;
+                if (version !== State._globalPromptVersion
+                    || String(State.canvasId || '') !== String(canvasId)) return;
                 console.warn('[magpie] 全局提示词保存失败', err);
                 toast('全局提示词没能存住', 'error');
             });
@@ -496,6 +525,7 @@ window.MagpieBatchCanvasParts.push(
      * 不会叠加。前端算不出这个（它不知道每张卡带的是哪一版）。
      */
     function applyGlobalPrompt(button) {
+        if (State.applyingGlobalPrompt) return;
         if (!State.canvasId) {
             toast('还没有画布', 'error');
             return;
@@ -505,11 +535,16 @@ window.MagpieBatchCanvasParts.push(
             toast('先写点提示词', 'error');
             return;
         }
-        if (button) {
-            button.disabled = true;
-            button.textContent = '应用中…';
+        // 取消还在排队的自动同步保存，避免它随后又同步一次。
+        if (State._globalPromptTimer) {
+            window.clearTimeout(State._globalPromptTimer);
+            State._globalPromptTimer = null;
         }
-        api('/api/batch/canvases/' + encodeURIComponent(State.canvasId)
+        State._globalPromptVersion = (State._globalPromptVersion || 0) + 1;
+        State.applyingGlobalPrompt = true;
+        const canvasId = State.canvasId;
+        render();
+        api('/api/batch/canvases/' + encodeURIComponent(canvasId)
             + '/global-prompt/apply', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -520,9 +555,12 @@ window.MagpieBatchCanvasParts.push(
         }).then((data) => {
             const changed = (data && data.changed) || 0;
             toast('已套用到 ' + changed + ' 张卡片');
-            return loadCanvas(State.canvasId);
+            return loadCanvas(canvasId);
         }).catch((err) => {
             toast(err.message || '套用失败', 'error');
+            scheduleRender();
+        }).then(() => {
+            State.applyingGlobalPrompt = false;
             scheduleRender();
         });
     }
@@ -556,6 +594,7 @@ window.MagpieBatchCanvasParts.push(
 
     /** 将已有提示词拆成卡片，不调用模型。 */
     function fissionCards(button) {
+        if (State.fissionBusy) return;
         if (!State.canvasId) {
             toast('还没有画布', 'error');
             return;
@@ -565,12 +604,14 @@ window.MagpieBatchCanvasParts.push(
             toast('先粘一段提示词', 'error');
             return;
         }
+        State.fissionBusy = true;
         if (button) {
             button.disabled = true;
             button.textContent = '拆分中…';
         }
         return chooseFissionMode().then((mode) => {
             if (!mode) {
+                State.fissionBusy = false;
                 if (button) {
                     button.disabled = false;
                     button.textContent = '裂变成卡片';
@@ -592,7 +633,10 @@ window.MagpieBatchCanvasParts.push(
             State.fissionDraft = '';
             return loadCanvas(State.canvasId);
         }).catch((err) => {
-            toast(err.message || '裂变失败', 'error');
+            if (err) toast(err.message || '裂变失败', 'error');
+            scheduleRender();
+        }).then(() => {
+            State.fissionBusy = false;
             scheduleRender();
         });
     }
@@ -608,6 +652,7 @@ window.MagpieBatchCanvasParts.push(
      * 基准主图和选中的参考图作为素材，输入框里的文字作为补充要求。
      */
     function aiFissionCards(button) {
+        if (State.fissionBusy) return;
         // 没有图就没有「看着图写」的依据 —— 模型只能凭空编。
         const refs = selectedRefs();
         const main = mainImageId();
@@ -615,6 +660,7 @@ window.MagpieBatchCanvasParts.push(
             toast('先给画布配一张基准主图或参考图', 'error');
             return;
         }
+        State.fissionBusy = true;
         if (button) {
             button.disabled = true;
             button.textContent = '裂变中…';
@@ -623,6 +669,7 @@ window.MagpieBatchCanvasParts.push(
         // 这时候得先建一个，不能甩一句「还没有画布」就完事。
         return chooseFissionMode().then((mode) => {
             if (!mode) {
+                State.fissionBusy = false;
                 if (button) {
                     button.disabled = false;
                     button.textContent = 'AI 裂变';
@@ -648,7 +695,8 @@ window.MagpieBatchCanvasParts.push(
                     refs: refs.map((ref) => ({
                         id: ref.id,
                         code: ref.code,
-                        category: ref.category,
+                        category: ref.category || poolSlotCategory(ref.slotType),
+                        slotType: ref.slotType || 'ref',
                         label: ref.label,
                     })),
                     // 卡片拿去**生图**的模型 —— 跟写提示词的文本模型是两回事。
@@ -661,7 +709,10 @@ window.MagpieBatchCanvasParts.push(
             toast('AI 裂变出 ' + count + ' 张卡片');
             return loadCanvas(State.canvasId);
         }).catch((err) => {
-            toast(err.message || 'AI 裂变失败', 'error');
+            if (err) toast(err.message || 'AI 裂变失败', 'error');
+            scheduleRender();
+        }).then(() => {
+            State.fissionBusy = false;
             scheduleRender();
         });
     }
@@ -733,7 +784,10 @@ window.MagpieBatchCanvasParts.push(
         const newCanvasBtn = host.querySelector('#bcNewCanvas');
         if (newCanvasBtn) {
             newCanvasBtn.addEventListener('click', () => {
-                createNewCanvas();
+                createNewCanvas().catch((err) => {
+                    console.warn('[magpie] 新建画布失败', err);
+                    toast('新建画布失败', 'error');
+                });
             });
         }
 
@@ -746,7 +800,7 @@ window.MagpieBatchCanvasParts.push(
         const uploadBtn = host.querySelector('#bcUploadRef');
         if (uploadBtn) {
             uploadBtn.addEventListener('click', () => {
-                pickFiles((files) => uploadRefs(files), true);
+                pickFiles((files) => uploadRefs(files, 'sellingPoint'), true);
             });
         }
 
@@ -761,7 +815,7 @@ window.MagpieBatchCanvasParts.push(
         // 这里加的是**新的**一格，编号往后排。
         const pickRefBtn = host.querySelector('#bcPickRef');
         if (pickRefBtn) {
-            pickRefBtn.addEventListener('click', () => openPicker('ref-add'));
+            pickRefBtn.addEventListener('click', () => openPicker('ref-add', null, 'sellingPoint'));
         }
 
         // 「一键引用到图库助手」—— 主图 + 整池参考图一起钉过去。
@@ -775,6 +829,23 @@ window.MagpieBatchCanvasParts.push(
         if (settingsBtn) {
             settingsBtn.addEventListener('click', openAmazonSettings);
         }
+
+        // 列数切换（6 / 5 / 4 / 3 列）—— 按钮在 render.js 里画出来，
+        // 状态在 State.gridCols；不绑这里的话点了就是完全没反应
+        // （以前只有渲染、没有绑定，测试只断言了按钮存在）。
+        host.querySelectorAll('[data-grid-cols]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const cols = Number(btn.dataset.gridCols);
+                if (![3, 4, 5, 6].includes(cols)) return;
+                State.gridCols = cols;
+                host.querySelectorAll('[data-grid-cols]').forEach((other) => {
+                    other.classList.toggle('is-active',
+                        Number(other.dataset.gridCols) === cols);
+                });
+                // 只重画卡片区（换列数类名即可，不动工具栏/输入框焦点）。
+                renderCardsOnly();
+            });
+        });
 
         const generateBtn = host.querySelector('#bcGenerateAll');
         if (generateBtn) {
@@ -798,24 +869,18 @@ window.MagpieBatchCanvasParts.push(
         bindParams(host);
 
         bindPromptPanels(host);
+        if (typeof bindSkillBar === 'function') bindSkillBar(host);
     }
 
-    /** 参考图池区域 —— 槽位、勾选、清空。 */
+    /** 参考图池区域 —— 固定槽位、上传/挑图、勾选、清空。 */
     function bindRefPool(host) {
-        // 空的基准主图槽 —— 现在只有槽里的「从图库挑」按钮是入口。
-        // 之前整槽可点、里面又套按钮，点「上传」会同时弹两次。
-        host.querySelectorAll('[data-pick-main]').forEach((slot) => {
-            slot.addEventListener('click', (event) => {
+        // 四视图槽 —— 从图库挑 / 上传替换。
+        host.querySelectorAll('[data-pick-main]').forEach((btn) => {
+            btn.addEventListener('click', (event) => {
                 if (event) event.stopPropagation();
                 openPicker('main');
             });
         });
-
-        // 基准主图**上传** —— 空槽和有图两种状态都有这个入口。
-        //
-        // 空槽那个按钮**套在槽里**（槽自己也是「从图库挑」的入口），
-        // 所以必须把事件拦下来 —— 否则点「上传」会同时弹两次
-        // （一次图库选择器，一次文件框）。
         host.querySelectorAll('[data-upload-main]').forEach((btn) => {
             btn.addEventListener('click', (event) => {
                 event.stopPropagation();
@@ -823,47 +888,41 @@ window.MagpieBatchCanvasParts.push(
             });
         });
 
-        // 每一格参考图**自己上传** —— 原地替换这一张。
-        //
-        // 这按钮也套在可点的格子里，所以同样要拦一下 ——
-        // 否则点它会顺带把这一格的「选中态」给切了。
+        // 每一格已落图槽位的「本地」/「图库」原地替换入口。
+        // 拦下事件，避免顺手切换这一格的选中态。
         host.querySelectorAll('[data-upload-ref]').forEach((btn) => {
             btn.addEventListener('click', (event) => {
                 event.stopPropagation();
                 const refId = Number(btn.dataset.uploadRef);
-                pickFiles((files) => uploadRefReplace(refId, files[0]), false);
+                uploadRefReplace(refId, null, btn.dataset.slotType);
             });
         });
-
-        // 每一格参考图**从图库挑** —— 也是原地替换这一张。
-        //
-        // 跟「上传」一样要拦一下 —— 否则点它会把这一格的
-        // 「选中态」给切了（用户只是想换图）。
         host.querySelectorAll('[data-pick-ref]').forEach((btn) => {
             btn.addEventListener('click', (event) => {
                 event.stopPropagation();
                 const refId = Number(btn.dataset.pickRef);
-                openPicker('ref', refId);
+                openPicker('ref', refId, btn.dataset.slotType);
             });
         });
 
-        // 每一格参考图的「预览」/「设为图1」。
-        //
-        // 预览：走**图库那张大图灯箱**（``window.openLightbox``）——
-        // 和图库里点图片、卡片里点产出图是同一个界面：评分、备注、
-        // 标签、文件夹、图层都齐。用户不用学第二套「怎么看大图」。
-        // 灯箱不在（图库脚本没加载）时才退回画布自己的弹层。
-        //
-        // 设为图1：把这一张提升为基准主图 —— 不用先删再重加。
-        host.querySelectorAll('[data-preview-ref]').forEach((btn) => {
-            btn.addEventListener('click', (event) => {
+        // 缩略图预览 —— 悬停放大预览 + 点击打开共享灯箱。
+        host.querySelectorAll('[data-preview-ref]').forEach((el) => {
+            const previewId = el.dataset.previewRef;
+            el.addEventListener('mouseenter', () => {
+                cardHoverPreview.show(previewId, el);
+            });
+            el.addEventListener('mouseleave', () => {
+                cardHoverPreview.hide();
+            });
+            el.addEventListener('click', (event) => {
                 event.stopPropagation();
-                const id = Number(btn.dataset.previewRef);
+                cardHoverPreview.hide();
+                const id = Number(previewId);
                 if (typeof window.openLightbox === 'function') {
                     window.openLightbox(id);
                     return;
                 }
-                previewImage(id);
+                window.open('/api/file/' + id, '_blank', 'noopener noreferrer');
             });
         });
         host.querySelectorAll('[data-set-main]').forEach((btn) => {
@@ -873,7 +932,7 @@ window.MagpieBatchCanvasParts.push(
                 if (!Number.isFinite(id) || !id) return;
                 const previous = State.pool.mainImageId;
                 State.pool.mainImageId = id;
-                rememberPoolUndo('已更换基准主图', () => {
+                rememberPoolUndo('已更换四视图', () => {
                     State.pool.mainImageId = previous;
                     render();
                     savePool();
@@ -883,26 +942,88 @@ window.MagpieBatchCanvasParts.push(
             });
         });
 
-        // 末尾卡槽里的「上传」—— 新增一张参考图（单张上传）。
-        host.querySelectorAll('[data-add-ref-upload]').forEach((btn) => {
+        // 空槽位的「+ 添加XX」/「本地」/「图库」/「删除空槽位」。
+        host.querySelectorAll('[data-slot-add]').forEach((btn) => {
             btn.addEventListener('click', (event) => {
                 event.stopPropagation();
-                pickFiles((files) => uploadRefAppend(files[0]), false);
+                const type = btn.dataset.slotAdd;
+                if (SLOT_EMPTY_GROUPS.indexOf(type) < 0) return;
+                poolEmptySlotKeys(type).push(nextPoolSlotKey(type));
+                render();
+            });
+        });
+        host.querySelectorAll('[data-slot-upload]').forEach((btn) => {
+            btn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const key = btn.dataset.slotUpload;
+                const type = btn.dataset.slotType;
+                pickFiles((files) => uploadRefAppend(files[0], type, key), false);
+            });
+        });
+        host.querySelectorAll('[data-slot-pick]').forEach((btn) => {
+            btn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const key = btn.dataset.slotPick;
+                const type = btn.dataset.slotType;
+                openPicker('ref-add', key, type, key);
+            });
+        });
+        host.querySelectorAll('[data-slot-remove]').forEach((btn) => {
+            btn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const key = btn.dataset.slotRemove;
+                const type = btn.dataset.slotType;
+                const keys = poolEmptySlotKeys(type);
+                const idx = keys.indexOf(key);
+                if (idx < 0) return;
+                keys.splice(idx, 1);
+                render();
             });
         });
 
-        // 末尾卡槽里的「从图库挑」—— 同样新增一张。
-        host.querySelectorAll('[data-add-ref-pick]').forEach((btn) => {
+        // 兼容行的「归入…」—— 把旧 ref 迁到目标槽位，并同步 category。
+        // ``data-migrate-legacy`` 为 ref id 时单张迁移；为 "all" 时整行归入卖点图。
+        host.querySelectorAll('[data-migrate-legacy]').forEach((btn) => {
             btn.addEventListener('click', (event) => {
                 event.stopPropagation();
-                openPicker('ref-add');
+                const target = btn.dataset.migrateLegacy;
+                const legacyRefs = target === 'all'
+                    ? poolRefs().filter((ref) => ref.slotType === 'ref')
+                    : poolRefs().filter((ref) => ref.slotType === 'ref'
+                        && String(ref.id) === String(target));
+                if (!legacyRefs.length) return;
+                let slotType = 'sellingPoint';
+                if (target !== 'all') {
+                    const category = String(legacyRefs[0].category || '');
+                    if (category === '人物') slotType = 'person';
+                    else if (category === '调性图' || category === '调性') {
+                        slotType = 'mood';
+                    }
+                }
+                const snapshot = legacyRefs.map((ref) => ({
+                    ref: ref, slotType: ref.slotType,
+                    category: ref.category, selected: ref.selected,
+                }));
+                legacyRefs.forEach((ref) => {
+                    ref.slotType = slotType;
+                    ref.category = poolSlotCategory(slotType);
+                    ref.selected = true;
+                });
+                rememberPoolUndo('已把旧参考图归入' + poolSlotCategory(slotType), () => {
+                    snapshot.forEach((entry) => {
+                        entry.ref.slotType = entry.slotType;
+                        entry.ref.category = entry.category;
+                        entry.ref.selected = entry.selected;
+                    });
+                    render();
+                    savePool();
+                });
+                render();
+                savePool();
             });
         });
 
         // 头部「⋯」菜单 —— 低频入口收在这里。
-        //
-        // 之前一排按钮全摊开，视线得左右横跳；现在只留常用的三个，
-        // 其余点「⋯」展开。点空白处收起。
         const moreWrap = host.querySelector('[data-pool-more]');
         if (moreWrap && !moreWrap._bcBound) {
             moreWrap._bcBound = true;
@@ -928,7 +1049,7 @@ window.MagpieBatchCanvasParts.push(
             btn.addEventListener('click', () => {
                 const previous = State.pool.mainImageId;
                 State.pool.mainImageId = null;
-                rememberPoolUndo('已取消基准主图', () => {
+                rememberPoolUndo('已取消四视图', () => {
                     State.pool.mainImageId = previous;
                     render();
                     savePool();
@@ -948,13 +1069,8 @@ window.MagpieBatchCanvasParts.push(
             });
         }
 
-        // 「清空参考图」—— 把整池洗掉，主图也一并撤掉。
-        //
-        // 这是**破坏性**动作，所以要点两次：第一次点变成
-        // 「确认清空？」，再点一下才真清。
-        //
-        // 为什么这么设计：清池之后要重新挑图、重新配对，代价不小。
-        // 一个手滑不该让整池消失。
+        // 「清空参考图」—— 把整池洗掉，四视图也一并撤掉。
+        // 破坏性动作，要点两次确认。
         const clearBtn = host.querySelector('#bcClearPool');
         if (clearBtn) {
             let armed = false;
@@ -963,22 +1079,20 @@ window.MagpieBatchCanvasParts.push(
                 if (!armed) {
                     armed = true;
                     clearBtn.textContent = '确认清空？';
-                    clearBtn.classList.add('is-armed');
                     armTimer = setTimeout(() => {
                         armed = false;
                         clearBtn.textContent = '清空参考图';
-                        clearBtn.classList.remove('is-armed');
                     }, 3000);
                     return;
                 }
                 clearTimeout(armTimer);
                 armed = false;
                 clearBtn.textContent = '清空参考图';
-                clearBtn.classList.remove('is-armed');
-                const previousMain = State.pool.mainImageId;
                 const previousRefs = poolRefs().slice();
+                const previousMain = State.pool.mainImageId;
                 State.pool.mainImageId = null;
                 State.pool.refs = [];
+                resetPoolEmptySlots();
                 rememberPoolUndo('已清空参考图池', () => {
                     State.pool.mainImageId = previousMain;
                     State.pool.refs = previousRefs;
@@ -987,33 +1101,23 @@ window.MagpieBatchCanvasParts.push(
                 });
                 render();
                 savePool();
-                toast('参考图池已清空');
             });
         }
 
-        // 网格列数切换（6 / 5 / 4 / 3）。
-        //
-        // 三列不是花架子 —— 卡片上的提示词框要能一行放下，
-        // 列数太少时字会被挤成竖条（每个字一行）。
-        host.querySelectorAll('[data-grid-cols]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const next = Number(btn.dataset.gridCols);
-                State.gridCols = next === 3 ? 3
-                    : next === 4 ? 4
-                    : next === 6 ? 6 : 5;
-                render();
-            });
-        });
-
         // 点参考图 = 切换选中态（只勾选的部分参与生成）。
-        //
-        // 键盘也能切：每一格都是 role="button" tabindex="0"，
         // Enter / Space 走同一条路。
         host.querySelectorAll('[data-toggle-ref]').forEach((cell) => {
             const toggle = (event) => {
-                // 点「✕」是移除，不是切换选中。
+                // 点「✕」或按钮行是移除/换图，不是切换选中。
                 if (event && event.target && event.target.dataset
-                    && event.target.dataset.delRef) return;
+                    && (event.target.dataset.delRef
+                        || event.target.dataset.previewRef
+                        || event.target.dataset.setMain
+                        || event.target.dataset.uploadRef
+                        || event.target.dataset.pickRef
+                        || event.target.dataset.slotRemove)) return;
+                if (event && event.target
+                    && event.target.closest('.bc-slot-cell__actions')) return;
                 const id = Number(cell.dataset.toggleRef);
                 const ref = poolRefs().find((item) => item.id === id);
                 if (!ref) return;
@@ -1038,12 +1142,14 @@ window.MagpieBatchCanvasParts.push(
                     toggle(event);
                 }
             });
-            // 拖动排序：拿起这一格，记下它的序号。
+            // 拖动排序：只在同一槽位类型内重排。
             cell.addEventListener('dragstart', (event) => {
                 const data = event && event.dataTransfer;
                 if (data) {
                     data.setData('text/x-bc-ref', String(cell.dataset.refIndex));
                     data.setData('text/x-bc-ref-id', String(cell.dataset.refId));
+                    data.setData('text/x-bc-slot-type',
+                        cell.dataset.slotType || 'ref');
                     data.effectAllowed = 'move';
                 }
                 cell.classList.add('is-dragging');
@@ -1051,10 +1157,12 @@ window.MagpieBatchCanvasParts.push(
             cell.addEventListener('dragend', () => {
                 cell.classList.remove('is-dragging');
             });
-            // 落在另一格上 = 插到它的位置。
             cell.addEventListener('dragover', (event) => {
                 const data = event && event.dataTransfer;
-                if (!data || !data.types || data.types.indexOf('text/x-bc-ref') < 0) return;
+                if (!data || !data.types
+                    || data.types.indexOf('text/x-bc-ref') < 0) return;
+                if ((data.getData('text/x-bc-slot-type') || 'ref')
+                    !== (cell.dataset.slotType || 'ref')) return;
                 event.preventDefault();
                 cell.classList.add('is-drop-target');
             });
@@ -1065,18 +1173,26 @@ window.MagpieBatchCanvasParts.push(
                 const data = event && event.dataTransfer;
                 cell.classList.remove('is-drop-target');
                 if (!data) return;
+                if ((data.getData('text/x-bc-slot-type') || 'ref')
+                    !== (cell.dataset.slotType || 'ref')) return;
                 const from = Number(data.getData('text/x-bc-ref'));
                 if (!Number.isFinite(from)) return;
                 event.preventDefault();
                 event.stopPropagation();
-                moveRef(from, Number(cell.dataset.refIndex));
+                const type = cell.dataset.slotType || 'ref';
+                const scoped = poolRefs().map((ref, idx) => ({ ref, idx }))
+                    .filter((item) => (item.ref.slotType || 'ref') === type);
+                const fromScoped = scoped[from];
+                const toScoped = scoped.find(
+                    (item) => Number(item.ref.id) === Number(cell.dataset.refId));
+                if (fromScoped && toScoped) {
+                    moveRef(fromScoped.idx, toScoped.idx);
+                }
             });
         });
 
         // 整池拖入 / 粘贴 —— 把文件直接扔进池子，或 Ctrl+V。
-        //
-        // 池子原来只能靠「从图库挑 / 上传」一个个加；拖和粘是这类
-        // 画布的底线操作，而且一次能进多张。
+        // 默认落到卖点图槽位（无显式目标槽位时）。
         const poolHost = host.querySelector('[data-bc-region="refpool"]') || host;
         if (!poolHost._bcDropBound) {
             poolHost._bcDropBound = true;
@@ -1098,14 +1214,16 @@ window.MagpieBatchCanvasParts.push(
                 event.preventDefault();
                 const files = Array.prototype.slice.call(data.files)
                     .filter((file) => file && /^image\//.test(file.type || ''));
-                if (files.length) uploadRefs(files);
+                if (files.length) uploadRefs(files, 'sellingPoint');
             });
         }
         if (!document._bcPasteBound &&
             typeof document.addEventListener === 'function') {
             document._bcPasteBound = true;
             document.addEventListener('paste', (event) => {
-                if (event.defaultPrevented || !host.getClientRects().length) return;
+                const hostNow = document.getElementById('batchCanvas');
+                if (event.defaultPrevented || !hostNow
+                    || !hostNow.getClientRects().length) return;
                 // 在输入框里粘贴文字时不要抢。
                 const active = document.activeElement;
                 if (active && (active.tagName === 'INPUT' ||
@@ -1118,134 +1236,93 @@ window.MagpieBatchCanvasParts.push(
                     .filter((file) => file && /^image\//.test(file.type || ''));
                 if (!files.length) return;
                 event.preventDefault();
-                uploadRefs(files);
+                uploadRefs(files, 'sellingPoint');
             });
         }
     }
 
-    /**
-     * 看大图 —— 点参考图上的「预览」时弹一层，点空白处 / Esc 关掉。
-     *
-     * **只是退路**：正常情况下「预览」走的是图库的大图灯箱
-     * （``window.openLightbox``），跟图库里点图片看到的界面完全一样。
-     * 只有灯箱不可用（图库脚本没加载）时才会走到这里。
-     *
-     * 不导航到新页面：`/api/full/{id}` 打开的是原图，在画布里看
-     * 一眼细节就够了。
-     */
-    function previewImage(id) {
-        if (!id) return;
-        const layer = document.createElement('div');
-        layer.className = 'bc-image-preview';
-        const stage = document.createElement('div');
-        stage.className = 'bc-image-preview__stage';
-        const fallback = document.createElement('img');
-        fallback.src = '/api/thumb/' + id + '?w=1200';
-        fallback.alt = '';
-        fallback.decoding = 'async';
-        stage.appendChild(fallback);
-        layer.appendChild(stage);
-        const closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'bc-image-preview__close';
-        closeBtn.title = '关闭';
-        closeBtn.textContent = '✕';
-        layer.appendChild(closeBtn);
-        document.body.appendChild(layer);
-        // Layered pictures open as one composite with clickable regions
-        // (layer-preview.js, same component as the lightbox). Best-effort:
-        // a single-layer picture or a failed request keeps the flat img.
-        if (window.MagpieLayerPreview && typeof api === 'function') {
-            api('/api/images/' + encodeURIComponent(id) + '/layers')
-                .then((data) => {
-                    const layers = data && data.layers;
-                    if (layers && layers.length > 1 && layer.parentNode) {
-                        window.MagpieLayerPreview.mount(stage, layers, {
-                            sourceImageId: ((layers.find(l => l && l.role === 'background')) || layers[0] || {}).sourceImageId || null,
-                            onCopyLayer: (lyr) => {
-                                const src = lyr && lyr.imageId ? '/api/file/' + lyr.imageId : (lyr && lyr.url) || '';
-                                if (!src) return Promise.reject(new Error('no src'));
-                                if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
-                                    return fetch(src).then((r) => r.blob())
-                                        .then((b) => navigator.clipboard.write([new ClipboardItem({'image/png': b})]));
-                                }
-                                const a = document.createElement('a');
-                                a.href = src; a.download = (lyr.name || 'layer') + '.png';
-                                document.body.appendChild(a); a.click(); a.remove();
-                                return Promise.resolve();
-                            },
-                            onSaveState: (stateLayers) => api('/api/images/' + encodeURIComponent(id) + '/layers/state', {
-                                method: 'POST',
-                                headers: {'Content-Type': 'application/json'},
-                                body: JSON.stringify({layers: stateLayers}),
-                            }),
-                            onSaveOffsets: (offsets) => api('/api/images/' + encodeURIComponent(id) + '/layers/offsets', {
-                                method: 'POST',
-                                headers: {'Content-Type': 'application/json'},
-                                body: JSON.stringify({offsets}),
-                            }),
-                            onExport: () => fetch('/api/images/' + encodeURIComponent(id) + '/layers/compose', {method: 'POST'})
-                                .then((r) => {
-                                    if (!r.ok) throw new Error('HTTP ' + r.status);
-                                    return r.blob();
-                                })
-                                .then((blob) => {
-                                    const url = URL.createObjectURL(blob);
-                                    const a = document.createElement('a');
-                                    a.href = url; a.download = 'layers-' + id + '.png';
-                                    document.body.appendChild(a); a.click(); a.remove();
-                                    setTimeout(() => URL.revokeObjectURL(url), 4000);
-                                    toast('合成图已导出');
-                                }),
-                            onSaveLibrary: () => api('/api/images/' + encodeURIComponent(id) + '/layers/compose?save=1', {method: 'POST'})
-                                .then((data) => {
-                                    const savedId = data && data.imageId;
-                                    toast(savedId
-                                        ? '合成图已存回图库（#' + savedId + '）'
-                                        : '合成图已存回图库');
-                                    // 存回的是一张**新图**：能打开就打开，
-                                    // 别让用户停在原图上。
-                                    //
-                                    // 先关掉这层预览再开新的（灯箱在它下
-                                    // 面，不关会被盖住）。图库灯箱是全局
-                                    // 的，批量画布里也能用；万一它不在，
-                                    // 就退回画布自己的大图预览。
-                                    if (savedId) {
-                                        close();
-                                        if (typeof window.openLightbox === 'function') {
-                                            window.openLightbox(savedId);
-                                        } else {
-                                            previewImage(savedId);
-                                        }
-                                    }
-                                    return data;
-                                }),
-                        });
+    /** 卡片提示词与卡片内选择器 —— 由 HEAD 的单体实现保留下来。 */
+    function bindCardPromptAndInline(host) {
+        // 卡片上的提示词 —— 点一下就地展开成多行。
+        //
+        // 提示词**只有这一处**。之前同一句话在卡上出现三遍
+        // （左上角黑条 / 输入框 / 底栏），三处都可能过期。
+        host.querySelectorAll('[data-prompt-card]').forEach((area) => {
+            area.addEventListener('focus', () => {
+                const card = findCard(area.dataset.promptCard);
+                if (card && !card.expanded) {
+                    card.expanded = true;
+                    // 重画之后要把焦点**还给这个框** —— 用户正在
+                    // 打字，光标一丢就白干了。
+                    render();
+                    const next = document.querySelector(
+                        '[data-prompt-card="' + area.dataset.promptCard + '"]');
+                    if (next && next.focus) {
+                        next.focus();
+                        if (next.setSelectionRange && next.value) {
+                            const end = next.value.length;
+                            next.setSelectionRange(end, end);
+                        }
                     }
-                })
-                .catch(() => {});
-        }
-        function close() {
-            if (window.MagpieLayerPreview) {
-                window.MagpieLayerPreview.destroy(stage);
-            }
-            if (layer.parentNode) layer.parentNode.removeChild(layer);
-            document.removeEventListener('keydown', onKey);
-        }
-        function onKey(event) {
-            if (event.key === 'Escape') close();
-        }
-        layer.addEventListener('click', (event) => {
-            if (event.target === layer) close();
+                }
+            });
         });
-        layer.querySelector('.bc-image-preview__close')
-            .addEventListener('click', close);
-        document.addEventListener('keydown', onKey);
-    }
+
+        // 提示词改动 → 防抖保存
+        //
+        // 改了就**脱离**全局 —— 这张卡从此进入保护状态，顶部的
+        // 全局同步不再动它。
+        //
+        // 为什么：用户在这张卡上亲手写的话，是他的心血。顶部的全局
+        // 提示词下一轮改动就会把它冲掉 —— 那用户以后就不敢在卡片上
+        // 改东西了。
+        //
+        // **不整块重画** —— 用户正在 textarea 里打字，重画就没了
+        // 光标。状态胶囊**就地改**（见 ``markCardDetached``）。
+        host.querySelectorAll('[data-prompt-card]').forEach((area) => {
+            area.addEventListener('input', () => {
+                const cardId = area.dataset.promptCard;
+                const card = findCard(cardId);
+                // 本地先记上 —— 状态胶囊要**立刻**变成「已独立微调」，
+                // 不等网络回来。
+                if (card && !card.detached) {
+                    card.detached = true;
+                    markCardDetached(cardId);
+                }
+                clearTimeout(area._timer);
+                area._timer = setTimeout(() => {
+                    api('/api/batch/cards/' + encodeURIComponent(cardId), {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            prompt: area.value,
+                            detached: true,
+                        }),
+                    }).catch((err) => {
+                        console.warn('[magpie] 卡片提示词保存失败', err);
+                    });
+                }, 500);
+            });
+        });
+
+        // 「恢复同步」—— 把这张卡拉回跟随全局。
+        host.querySelectorAll('[data-card-follow-global]').forEach((btn) => {
+            btn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                restoreCardToGlobal(btn.dataset.cardFollowGlobal);
+            });
+        });
+
+        // 卡片内的模型 / 参数选择器 —— 和顶部生成参数栏共用
+        // ``generation-picker.js``，所以样式和交互完全一致。
+        bindCardParams(host);
+        // 卡片内的进度卡动作（重试这张卡）。
+        bindCardProgress(host);
+        // 出好的图 —— 点一下打开图库那张大图灯箱。
+        bindCardPreview(host);    }
 
     /**
-     * 拖动排序 —— 把第 ``from`` 张参考图挪到第 ``to`` 张的位置。
-     *
+     * 拖动排序 —— 把第 from 张参考图挪到第 to 张的位置。
      * 池子的顺序就是编号（参考 #N），所以挪完要重画。可以撤销。
      */
     function moveRef(from, to) {
@@ -1266,34 +1343,110 @@ window.MagpieBatchCanvasParts.push(
         savePool();
     }
 
+    /**
+     * 图层合成工作台接进批量画布 —— 从卡片结果图进入图层编辑。
+     *
+     * 图库灯箱里那套 ``MagpieLayerPreview`` 的回调（导出 / 存回 /
+     * 保存偏移）在这里复用同一套端点，保证画布和灯箱行为一致。
+     */
+    function bindCardLayerPreview(host) {
+        const LayerPreview = window.MagpieLayerPreview;
+        if (!LayerPreview || typeof LayerPreview.mount !== 'function') return;
+
+        host.querySelectorAll('[data-card-layer-preview]').forEach((btn) => {
+            btn.addEventListener('click', async (event) => {
+                event.stopPropagation();
+                const imageId = Number(btn.dataset.cardLayerPreview);
+                if (!Number.isFinite(imageId) || !imageId) return;
+                let r;
+                try {
+                    r = await fetch('/api/images/' + imageId + '/layers');
+                } catch (err) {
+                    console.warn('[magpie] 图层加载失败', err);
+                    toast('图层加载失败', 'error');
+                    return;
+                }
+                if (!r.ok) {
+                    toast('图层加载失败', 'error');
+                    return;
+                }
+                const data = await r.json().catch(() => ({}));
+                const layers = (data && data.layers) || [];
+                const bg = layers.find((l) => l && l.role === 'background')
+                    || layers[0] || {};
+                const stage = btn.closest('.bc-card')
+                    || host.querySelector('.bc-cards');
+                if (!stage) return;
+                const mount = document.createElement('div');
+                mount.className = 'bc-layer-stage';
+                stage.appendChild(mount);
+                const instance = LayerPreview.mount(mount, layers, {
+                    drawer: false,
+                    canvasWidth: bg.width || 0,
+                    canvasHeight: bg.height || 0,
+                    sourceImageId: bg.sourceImageId || imageId,
+                    onExport: async () => {
+                        const res = await fetch(
+                            '/api/images/' + imageId + '/layers/compose',
+                            { method: 'POST' });
+                        if (!res.ok) {
+                            const err = await res.json().catch(() => ({}));
+                            throw new Error(err.detail || ('HTTP ' + res.status));
+                        }
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'layers-' + imageId + '.png';
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        setTimeout(() => URL.revokeObjectURL(url), 4000);
+                        toast('合成图已导出');
+                    },
+                    onSaveLibrary: async () => {
+                        const res = await fetch(
+                            '/api/images/' + imageId + '/layers/compose?save=1',
+                            { method: 'POST' });
+                        const payload = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                            throw new Error(payload.detail || ('HTTP ' + res.status));
+                        }
+                        toast('合成图已存回图库');
+                        if (typeof window.refreshGallery === 'function') {
+                            await window.refreshGallery();
+                        }
+                        if (payload && payload.imageId
+                            && typeof window.openLightbox === 'function') {
+                            window.openLightbox(payload.imageId);
+                        }
+                        return payload;
+                    },
+                    onSaveOffsets: async (offsets) => {
+                        const res = await fetch(
+                            '/api/images/' + imageId + '/layers/offsets', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ offsets: offsets }),
+                            });
+                        const payload = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                            throw new Error(payload.detail || ('HTTP ' + res.status));
+                        }
+                        return payload;
+                    },
+                });
+                btn._bcLayerInstance = instance;
+            });
+        });
+    }
+
     /** 卡片区域 —— 卡片自身、多选/筛选、拖拽。 */
     function bindCardsRegion(host) {
-        // 卡片**自身**的所有交互 —— 生成、换图、删图、编辑提示词、
-        // 复制、排序、恢复同步。
-        //
-        // 单独抽成函数，是因为 ``renderCardsOnly``（筛选/搜索时只重画
-        // 列表）会把卡片网格整个换掉 —— 新生成的 DOM 节点上**没有
-        // 事件**了。绑定必须能单独再跑一遍。
         bindCardActions(host);
-
-        // 多选 / 筛选 / 批量操作 —— 绑在卡片区上。
-        bindCardSelections(host);
-
+        bindCardPromptAndInline(host);
         bindCardDrag(host);
-
-        // ⚠️ 卡片里的图是 ``data-src``（不设 ``src``）—— 必须挂上
-        // 懒加载观察器，它们才会真正开始请求。
-        //
-        // 挂在这里而不是 ``renderCardsKeyed`` 里：全量 ``render()``
-        // 走的是 ``renderCards()``（``visibleCards().map(renderCard)``），
-        // **不经过** ``renderCardsKeyed`` —— 只在后者里挂观察器的话，
-        // 整块重画之后所有缩略图都会停在「有 data-src、没有 src」的
-        // 状态，界面上就是一片空白。
-        //
-        // ``bindCardsRegion`` 是三条渲染路径（全量 ``render()``、
-        // ``renderRegions(['cards'])``、``bind()``）的共同终点，挂在
-        // 这里就不会漏。
-        observeLazyImagesIn(host);
+        bindCardLayerPreview(host);
     }
 
     /** 撤销条区域 —— 「撤销」按钮 + 参考图池的删除按钮。 */
@@ -1421,15 +1574,25 @@ window.MagpieBatchCanvasParts.push(
             if (!btn || !grid.contains(btn)) return;
             State.filter = 'all';
             State.search = '';
+            State.sort = 'slot';
+            if (State.searchTimer) {
+                window.clearTimeout(State.searchTimer);
+                State.searchTimer = null;
+            }
             render();
         });
 
         // ── 拖拽手柄键盘排序 —— 聚焦手柄后方向键移动一张卡。
+        // 与拖拽排序用同一条规则：筛选 / 搜索 / 非画布顺序下不排序。
         grid.addEventListener('keydown', (event) => {
             const grip = event.target.closest ? event.target.closest('[data-card-grip]') : null;
             if (!grip || !grid.contains(grip)) return;
             if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown'
                 && event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            if (!dragReorderEnabled()) {
+                toast('切换到「画布顺序」并清除筛选后再排序', 'warn');
+                return;
+            }
             event.preventDefault();
             moveCard(grip.dataset.cardGrip,
                 (event.key === 'ArrowUp' || event.key === 'ArrowLeft') ? 'up' : 'down');
@@ -1571,10 +1734,15 @@ window.MagpieBatchCanvasParts.push(
             if (card && !card.expanded) {
                 card.expanded = true;
                 // 就地展开：只改行数与 class，不重渲染 —— 焦点、光标、
-                // 选区全部原样保留。下一次正常渲染时签名会因展开变化而重建。
+                // 选区全部原样保留。同步更新签名，避免下一次 keyed 重画
+                // 误以为 HTML 没变而把正在输入的 textarea 重建掉。
                 area.setAttribute('rows', '4');
                 area.classList.remove('bc-prompt--compact');
                 area.classList.add('bc-prompt--expanded');
+                const cardNode = area.closest('[data-card-id]');
+                if (cardNode) {
+                    cardNode.setAttribute('data-bc-sig', cardSignature(card));
+                }
             }
         });
 

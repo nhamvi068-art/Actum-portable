@@ -49,14 +49,20 @@ window.MagpieBatchCanvasParts.push(
         return div;
     }
 
-    /**
-     * 批量画布弹窗共用脚手架：Esc / 点背景关闭、Tab 焦点圈定、
+    /** 打开中的批量弹窗栈 —— Esc 只关最顶层，不一次全关。 */
+    const bcModalStack = [];
+
+    /** 批量画布弹窗共用脚手架：Esc / 点背景关闭、Tab 焦点圈定、
      * 关闭后把焦点还给打开前的元素。三个弹窗（图库挑图、
      * 卡片参考图、抓取服务设置）共用，手感一致。
      */
     function mountBcModal(backdrop, focusEl) {
         const prevFocus = document.activeElement || null;
+        const entry = { backdrop: backdrop, closed: false };
+        bcModalStack.push(entry);
         function onKey(event) {
+            if (entry.closed
+                || bcModalStack[bcModalStack.length - 1] !== entry) return;
             if (event.key === 'Escape') { event.preventDefault(); close(); return; }
             if (event.key !== 'Tab') return;
             const items = Array.prototype.slice.call(backdrop.querySelectorAll(
@@ -69,6 +75,10 @@ window.MagpieBatchCanvasParts.push(
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         }
         function close() {
+            if (entry.closed) return;
+            entry.closed = true;
+            const at = bcModalStack.indexOf(entry);
+            if (at >= 0) bcModalStack.splice(at, 1);
             if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
             document.removeEventListener('keydown', onKey);
             if (prevFocus && typeof prevFocus.focus === 'function' && prevFocus.isConnected) {
@@ -87,9 +97,16 @@ window.MagpieBatchCanvasParts.push(
         node: null,
         imageId: null,
         anchor: null,
+        scrollBound: false,
 
         ensure() {
             this.node = bcHoverLayer('bc-card-pair__hover', this.node);
+            if (!this.scrollBound) {
+                this.scrollBound = true;
+                // 滚轮滚动不会触发 mouseleave，预览会留在旧坐标上。
+                window.addEventListener('scroll', () => this.hide(), true);
+                window.addEventListener('resize', () => this.hide());
+            }
             return this.node;
         },
 
@@ -200,6 +217,12 @@ window.MagpieBatchCanvasParts.push(
             });
     }
 
+    /** 上传回调里判断：发起上传时那张画布还是不是当前画布。 */
+    function uploadCanvasMatches(canvasId) {
+        return !!canvasId
+            && String(State.canvasId || '') === String(canvasId);
+    }
+
     /**
      * 整池上传 —— 「上传参考图」按钮。
      *
@@ -207,24 +230,30 @@ window.MagpieBatchCanvasParts.push(
      * 不是基准主图（基准主图要用户明确选）。池子空着的时候，
      * 第一张顺手当上基准主图，省得用户再挑一遍。
      */
-    function uploadRefs(files) {
+    function uploadRefs(files, slotType) {
+        const canvasId = State.canvasId;
+        const type = SLOT_TYPES.indexOf(slotType) >= 0 ? slotType : 'ref';
         State.uploading = true;
         render();
         uploadFiles(files)
             .then((images) => {
-                if (!images) return;
-                images.forEach((image, index) => {
-                    State.pool.refs.push({
-                        id: image.id,
-                        code: 'REF_' + String(index + 1).padStart(2, '0'),
-                        category: '参考图',
-                        label: image.filename || '',
-                        selected: true,
-                    });
+                if (!images || !uploadCanvasMatches(canvasId)) return;
+                const existing = poolRefs();
+                const main = mainImageId();
+                let nextCode = existing.length;
+                images.forEach((image) => {
+                    nextCode += 1;
+                    // 只有默认「整池上传」且池子完全空时，第一张顺手
+                    // 当上四视图；按指定槽位上传时严格落在目标槽位。
+                    if (type === 'ref' && !main
+                        && !State.pool.refs.length) {
+                        State.pool.mainImageId = image.id;
+                        return;
+                    }
+                    const ref = makePoolRef(image.id, type, image.filename || '');
+                    ref.code = 'REF_' + String(nextCode).padStart(2, '0');
+                    State.pool.refs.push(ref);
                 });
-                if (!mainImageId()) {
-                    State.pool.mainImageId = images[0].id;
-                }
                 toast('已上传 ' + images.length + ' 张参考图');
                 savePool();
             })
@@ -241,11 +270,13 @@ window.MagpieBatchCanvasParts.push(
      * 动作（「把手上这张图设成基准主图」），不该分两个入口。
      */
     function uploadMain(file) {
+        const canvasId = State.canvasId;
         State.uploading = true;
         render();
         uploadFiles([file])
             .then((images) => {
-                if (!images || !images.length) return;
+                if (!images || !images.length
+                    || !uploadCanvasMatches(canvasId)) return;
                 State.pool.mainImageId = images[0].id;
                 toast('基准主图已更新');
                 savePool();
@@ -261,21 +292,24 @@ window.MagpieBatchCanvasParts.push(
      *
      * 池子里的「+」走这条 —— 新增一张，不动已有的。
      */
-    function uploadRefAppend(file) {
+    function uploadRefAppend(file, slotType, emptyKey) {
+        const canvasId = State.canvasId;
+        const type = SLOT_TYPES.indexOf(slotType) >= 0 ? slotType : 'ref';
         State.uploading = true;
         render();
         uploadFiles([file])
             .then((images) => {
-                if (!images || !images.length) return;
-                State.pool.refs.push({
-                    id: images[0].id,
-                    code: 'REF_' + String(
-                        poolRefs().length + 1).padStart(2, '0'),
-                    category: '参考图',
-                    label: images[0].filename || '',
-                    selected: true,
-                });
-                toast('已新增 1 张参考图');
+                if (!images || !images.length
+                    || !uploadCanvasMatches(canvasId)) return;
+                // 填的是空槽时，把对应空槽移除，避免重复出现一格。
+                if (emptyKey) {
+                    const keys = poolEmptySlotKeys(type);
+                    const idx = keys.indexOf(emptyKey);
+                    if (idx >= 0) keys.splice(idx, 1);
+                }
+                State.pool.refs.push(makePoolRef(
+                    images[0].id, type, images[0].filename || ''));
+                toast('已新增 1 张' + poolSlotName(type));
                 savePool();
             })
             .finally(() => {
@@ -292,7 +326,7 @@ window.MagpieBatchCanvasParts.push(
      *
      * ``newId`` 是新的图库 id，``label`` 是显示用的名字。
      */
-    function replaceRef(newId, refId, label) {
+    function replaceRef(newId, refId, label, slotType) {
         const target = poolRefs().find((ref) => Number(ref.id) === Number(refId));
         if (!target) return;
         // 这一格**同时也是基准主图**的话（主图是从池子里选的那张），
@@ -302,11 +336,14 @@ window.MagpieBatchCanvasParts.push(
         // 注意：``target`` 是 ``State.pool.refs`` 里的**原对象**
         // —— 原地改字段，别换成新对象（那样 ``render`` 之后
         // 引用就丢了）。
+        const type = SLOT_TYPES.indexOf(slotType) >= 0
+            ? slotType : (target.slotType || 'ref');
         target.id = newId;
         target.label = label || target.label;
         target.code = target.code || ('REF_' + String(
             poolRefs().length).padStart(2, '0'));
-        target.category = '参考图';
+        target.category = poolSlotCategory(type);
+        target.slotType = type;
         target.selected = target.selected !== false;
         if (wasMain) State.pool.mainImageId = newId;
     }
@@ -317,15 +354,23 @@ window.MagpieBatchCanvasParts.push(
      * 原地替换 —— 这一格的**编号（图N）不变**，所以提示词里的
      * ``[图N]`` 不用改，选中态也照旧。
      */
-    function uploadRefReplace(refId, file) {
+    function uploadRefReplace(refId, file, slotType) {
+        const canvasId = State.canvasId;
         const target = poolRefs().find((ref) => Number(ref.id) === Number(refId));
         if (!target) return;
+        if (file) return uploadRefReplaceWithFile(refId, file, slotType);
+        pickFiles((files) => uploadRefReplaceWithFile(refId, files[0], slotType), false);
+    }
+
+    function uploadRefReplaceWithFile(refId, file, slotType) {
+        const canvasId = State.canvasId;
         State.uploading = true;
         render();
         uploadFiles([file])
             .then((images) => {
-                if (!images || !images.length) return;
-                replaceRef(images[0].id, refId, images[0].filename || '');
+                if (!images || !images.length
+                    || !uploadCanvasMatches(canvasId)) return;
+                replaceRef(images[0].id, refId, images[0].filename || '', slotType);
                 toast('参考图已替换');
                 savePool();
             })
@@ -371,9 +416,9 @@ window.MagpieBatchCanvasParts.push(
         // 正确做法：主图直接按 ``mainImageId`` 造一个条目，refs 里
         // 碰巧也有它就跳过（不重复引用）。
         const assets = [];
-        const mainId = mainImageId();
+        const mainId = Number(mainImageId()) || 0;
         if (mainId) {
-            const inPool = poolRefs().find((ref) => ref.id === mainId);
+            const inPool = poolRefs().find((ref) => Number(ref.id) === mainId);
             assets.push(inPool || {
                 id: mainId,
                 label: '基准主图',
@@ -381,7 +426,7 @@ window.MagpieBatchCanvasParts.push(
             });
         }
         selectedRefs().forEach((ref) => {
-            if (ref.id === mainId) return;
+            if (Number(ref.id) === mainId) return;
             assets.push(ref);
         });
 
@@ -403,7 +448,7 @@ window.MagpieBatchCanvasParts.push(
                 url: '/api/thumb/' + asset.id,
             };
             // 只有主图排第一；参考图按池子里的顺序追加。
-            if (mainId && asset.id === mainId) payload.position = 0;
+            if (mainId && Number(asset.id) === mainId) payload.position = 0;
             return Promise.resolve(bridge.setReference(payload))
                 .catch(() => { failed += 1; });
         }), Promise.resolve()).then(() => {
@@ -496,7 +541,8 @@ window.MagpieBatchCanvasParts.push(
      *     （编号不变，提示词里的 [图N] 不用改）。
      *   * ``"ref-add"``（或任何其它值）—— 挑一张**新增**到池子末尾。
      */
-    function openPicker(mode, refId) {
+    function openPicker(mode, refId, slotType, emptyKey) {
+        const type = SLOT_TYPES.indexOf(slotType) >= 0 ? slotType : 'ref';
         const backdrop = document.createElement('div');
         backdrop.className = 'bc-picker-backdrop';
         backdrop.innerHTML =
@@ -517,8 +563,7 @@ window.MagpieBatchCanvasParts.push(
         // 序号：只有最后一次搜索的响应会被渲染。
         let loadGeneration = 0;
 
-        const close = mountBcModal(backdrop,
-            (typeof search !== 'undefined' && search) ? search : urlInput);
+        const close = mountBcModal(backdrop, search);
         backdrop.querySelector('#bcPickerClose')
             .addEventListener('click', close);
 
@@ -559,16 +604,14 @@ window.MagpieBatchCanvasParts.push(
                                 // 同时也是基准主图」的情况也要一样处理
                                 // —— 主图得跟着换，否则「图1」和「图2」
                                 // 会指向同一张旧图。
-                                replaceRef(id, refId, '图库 #' + id);
+                                replaceRef(id, refId, '图库 #' + id, type);
                             } else {
-                                State.pool.refs.push({
-                                    id: id,
-                                    code: 'REF_' + String(
-                                        poolRefs().length + 1).padStart(2, '0'),
-                                    category: '参考图',
-                                    label: '图库 #' + id,
-                                    selected: true,
-                                });
+                                const keys = emptyKey
+                                    ? poolEmptySlotKeys(type) : [];
+                                const idx = keys.indexOf(emptyKey);
+                                if (idx >= 0) keys.splice(idx, 1);
+                                State.pool.refs.push(makePoolRef(
+                                    id, type, '图库 #' + id));
                             }
                             close();
                             render();
@@ -661,8 +704,7 @@ window.MagpieBatchCanvasParts.push(
         const countEl = backdrop.querySelector('#bcCardPickerCount');
         const confirmBtn = backdrop.querySelector('#bcCardPickerConfirm');
 
-        const close = mountBcModal(backdrop,
-            (typeof search !== 'undefined' && search) ? search : urlInput);
+        const close = mountBcModal(backdrop, search);
         backdrop.querySelector('#bcCardPickerClose')
             .addEventListener('click', close);
 
@@ -752,17 +794,20 @@ window.MagpieBatchCanvasParts.push(
                     const id = Number(cell.dataset.pickId);
 
                     if (isAdd) {
-                        // 多选 —— 点一下选中，再点一下取消。
+                        // 多选 —— 已绑在卡上的图不允许在这里取消勾选：
+                        // 这里只负责「新增」，取消要在卡片上删除对应槽位，
+                        // 否则角标 / 计数与实际绑定态会脱节。
+                        const bound = boundIds.indexOf(id) !== -1;
+                        if (bound) {
+                            toast('这张图已经在卡片上，要移除请点卡片上的 ✕', 'warn');
+                            return;
+                        }
                         const at = picked.indexOf(id);
                         if (at >= 0) {
                             picked.splice(at, 1);
                         } else {
                             picked.push(id);
                         }
-                        // 选中态**显式**写上去 —— 别用
-                        // ``classList.toggle``：已经绑在这张卡上
-                        // 的图进来时就是「选中」，toggle 会把那个
-                        // 标记也一并抹掉。
                         if (picked.indexOf(id) !== -1) {
                             cell.classList.add('is-on');
                             addTick(cell);
@@ -1077,8 +1122,20 @@ window.MagpieBatchCanvasParts.push(
         function onLayerClick(event) {
             const tab = event.target.closest('[data-lib-tab]');
             if (tab) {
+                const search = layer.querySelector('#bcPromptLibSearch');
+                const caret = search
+                    ? { start: search.selectionStart, end: search.selectionEnd }
+                    : null;
                 state.group = tab.dataset.libTab;
                 render();
+                const next = layer.querySelector('#bcPromptLibSearch');
+                if (next) {
+                    next.focus();
+                    if (caret) {
+                        try { next.setSelectionRange(caret.start, caret.end); }
+                        catch (err) {}
+                    }
+                }
                 return;
             }
             if (event.target.closest('[data-lib-close]')) {
@@ -1088,7 +1145,8 @@ window.MagpieBatchCanvasParts.push(
             const row = event.target.closest('[data-lib-row]');
             if (row) {
                 const store = window.MagpiePromptStore;
-                const record = store && store.all().find((r) => r.id === row.dataset.libRow);
+                const record = store && store.all().find((r) =>
+                    String(r.id) === String(row.dataset.libRow));
                 if (record && typeof onPick === 'function') {
                     onPick(record.content);
                     if (typeof toast === 'function') toast('已插入提示词');
@@ -1109,7 +1167,10 @@ window.MagpieBatchCanvasParts.push(
         }
 
         function onKeyDown(event) {
-            if (event.key === 'Escape') closePromptLibrary();
+            if (event.key !== 'Escape') return;
+            // 弹窗栈里有更高层的挑图弹层时，让最顶层先关。
+            if (bcModalStack.length) return;
+            closePromptLibrary();
         }
 
         layer.addEventListener('click', onLayerClick);
@@ -1260,7 +1321,16 @@ window.MagpieBatchCanvasParts.push(
             // 参考图 → 引用表里**主图之后**的那一位。
             //
             // 槽位下标 0 = 第一张参考图 = 引用表的第 1 位。
+            // 引用表是空的（老卡片 / 从没绑过图）时先垫上主图占位 ——
+            // 否则 push 会把参考图放进第 0 位（主图槽），
+            // cardRefIds() 从第 1 位起切片就把它整张吞掉。
             const index = slotIndex + 1;
+            const mainRef = card.mainImageId
+                ? String(card.mainImageId)
+                : (mainImageId() ? String(mainImageId()) : '');
+            while (refs.length < index) {
+                refs.push({ kind: 'id', value: mainRef });
+            }
             if (index < refs.length) {
                 refs[index] = { kind: 'id', value: String(imageId) };
             } else {
@@ -1476,6 +1546,9 @@ window.MagpieBatchCanvasParts.push(
 
         api('/api/amazon/settings').then((data) => {
             if (data && urlInput) urlInput.value = data.scrapeApiUrl || '';
+        }).catch((err) => {
+            console.warn('[magpie] 抓取服务配置加载失败', err);
+            if (urlInput) urlInput.placeholder = '配置加载失败，可直接填写后保存';
         });
 
         backdrop.querySelector('#bcSettingsSave')

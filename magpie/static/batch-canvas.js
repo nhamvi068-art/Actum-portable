@@ -78,6 +78,7 @@
     const MagpieBatchCanvas = {
         open: open,
         render: render,
+        resetCanvasScroll: resetCanvasScroll,
         receiveRefs: receiveRefs,
         fillCards: fillCards,
         uploadRefs: uploadRefs,
@@ -100,7 +101,7 @@
         setGlobalPrompt: function (prompt) {
             State.globalPrompt = String(prompt || '');
             saveGlobalPrompt();
-            scheduleRender();
+            render();
         },
         // 把全局提示词套用到所有卡片。
         applyGlobalPrompt: function (mode) {
@@ -149,6 +150,7 @@
         historyPreviewHtml: historyPreviewHtml,
         historyRowImageIds: historyRowImageIds,
         historyPreview: historyPreview,
+        openHistoryMenu: openHistoryMenu,
         historyState: function () {
             return {
                 filterFolder: historyFilterFolder,

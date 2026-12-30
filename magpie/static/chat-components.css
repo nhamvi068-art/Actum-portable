@@ -230,7 +230,7 @@
     border-radius: var(--radius-md);
     background: var(--surface-soft);
     border: 1px solid var(--border);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 10.5px;
     line-height: 1.5;
     /* The panel is a narrow column, so a long code line has to WRAP instead
@@ -465,7 +465,7 @@
     margin-bottom: 2px;
 }
 .chat-tool-args code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 10px;
     color: var(--muted);
     word-break: break-all;
@@ -692,7 +692,7 @@
 }
 .chat-ref-main img:hover { border-color: var(--subtle); }
 .chat-ref-id {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: var(--font-mono);
     font-size: 10.5px;
     color: var(--text);
     font-weight: 600;
@@ -997,7 +997,7 @@
     color: #6d28d9;
     background: #f5f3ff;
     border: 1px solid #ddd6fe;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     padding: 4px 10px;
 }
 /* 图标是**内联 SVG**，不是 emoji。
@@ -1029,7 +1029,7 @@
     color: var(--muted);
     background: transparent;
     border: 1px dashed var(--border-soft, rgba(17, 17, 19, .14));
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     cursor: pointer;
     transition: color .16s ease, border-color .16s ease;
 }
@@ -1059,7 +1059,7 @@
     color: #6d28d9;
     background: #f5f3ff;
     border: 1px solid #ddd6fe;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     cursor: pointer;
 }
 .chat-batch-collapsed-bar:hover { background: #ede9fe; }
@@ -1075,7 +1075,7 @@
     font-weight: 600;
     color: var(--itu-gray-dark, #6b7280);
     background: rgba(17, 17, 19, .06);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
 }
 
 /* 卡片底部的回复框已经删掉了 —— 说话统一走底部输入栏。
@@ -1199,13 +1199,13 @@
 .chat-batch-progress { margin-top: 12px; }
 .chat-batch-progress-track {
     height: 4px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: rgba(17, 17, 19, .08);
     overflow: hidden;
 }
 .chat-batch-progress-fill {
     height: 100%;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--itu-gray-dark, #6b7280);
     transition: width .3s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -1300,7 +1300,7 @@
     justify-content: center;
     padding: 0;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: rgba(17, 17, 19, .62);
     color: #fff;
     cursor: pointer;

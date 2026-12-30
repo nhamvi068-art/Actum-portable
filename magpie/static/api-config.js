@@ -626,6 +626,7 @@
     const NAV_ITEMS = [
         { key: 'providers', label: '供应商'  },
         { key: 'presets', label: '模型预设' },
+        { key: 'pixso', label: 'Pixso 联动' },
     ];
 
     // 「Tuzi 账户「 is NOT part of the default navigation. OpenTu only prepends
@@ -1714,6 +1715,7 @@
         // from the server.
         refreshProxyStatus();
         if (!ApiConfigState.loaded) refreshConfig();
+        if (ApiConfigState.view === 'pixso') refreshPixsoStatus();
         document.addEventListener('keydown', apiConfigKeyHandler);
     }
 
@@ -1856,7 +1858,7 @@
         const workspace = document.querySelector('.sd-workspace');
         const sidebar = document.querySelector('.sd-sidebar');
         // OpenTu shows the provider catalogue only for the views that have one.
-        const single = ApiConfigState.view === 'tuzi-account';
+        const single = ApiConfigState.view === 'tuzi-account' || ApiConfigState.view === 'pixso';
 
         // OpenTu renderActiveView (settings-dialog.tsx:3082-3129): below the
         // single-panel threshold the catalogue and the detail are two
@@ -1890,6 +1892,8 @@
 
         if (ApiConfigState.view === 'tuzi-account') {
             renderTuziAccountView(main);
+        } else if (ApiConfigState.view === 'pixso') {
+            renderPixsoBridgeView(main);
         } else if (ApiConfigState.view === 'providers') {
             // The catalogue can hide a provider that is still the active one
             // (a `tuzi-managed-*` row is filtered out outside Tuzi mode, and the
@@ -2053,6 +2057,7 @@
                 }
                 render();
                 if (btn.dataset.sdView === 'presets') loadPresets();
+                if (btn.dataset.sdView === 'pixso') refreshPixsoStatus();
             });
         });
     }
@@ -2508,6 +2513,160 @@
             const tuziHost = el('sdTuziPanelHost');
             if (tuziHost) window.MagpieApiConfigTuzi.open(tuziHost);
         }
+    }
+
+    // ── Pixso bridge launcher / status ───────────────────────────────
+    // Browser JS cannot spawn the local `plugin-cli dev` process (that would
+    // require a local server helper), so this view probes http://localhost:5201
+    // and gives the user a one-click Pixso Web entry plus the exact command to
+    // start the bridge when it is offline. The panel itself lives in Pixso;
+    // there is no way for a web page to open a plugin iframe inside another
+    // web app directly.
+
+    const PIXSO_DEV_URL = 'http://localhost:5201';
+    const PIXSO_WEB_URL = 'https://pixso.cn/';
+    const PIXSO_STATUS = {
+        backend: null, dev: null, checking: false, launching: false, message: '',
+    };
+
+    function renderPixsoBridgeView(host) {
+        host.classList.remove('sd-content-panel--providers', 'sd-content-panel--detail');
+        host.classList.add('sd-content-panel--compact');
+        const backendOnline = PIXSO_STATUS.backend === true;
+        const devOnline = PIXSO_STATUS.dev === true;
+        const ready = backendOnline && devOnline;
+        const statusTone = ready ? 'ok' : (PIXSO_STATUS.checking ? 'pending' : 'off');
+        const statusText = PIXSO_STATUS.checking
+            ? '正在检测…'
+            : (ready
+                ? '已就绪 · 素材面板可打开'
+                : (!devOnline ? '插件服务未启动' : 'Magpie 服务未就绪'));
+
+        host.innerHTML =
+            '<div class="sd-pixso">' +
+            '  <div class="sd-pixso-hero">' +
+            '    <div class="sd-pixso-hero-head">' +
+            '      <div>' +
+            '        <div class="sd-pixso-eyebrow">MAGPIE ↔ PIXSO WEB</div>' +
+            '        <h2 class="sd-pixso-title">素材面板联动</h2>' +
+            '        <p class="sd-pixso-sub">把 Magpie 图库与 Pixso 画布连起来，支持图片插入与画布图层回存。</p>' +
+            '      </div>' +
+            '      <span class="sd-pixso-badge sd-pixso-badge--' + statusTone + '">' +
+            '        <i></i>' + esc(statusText) + '</span>' +
+            '    </div>' +
+            '    <div class="sd-pixso-checks">' +
+            '      <div class="sd-pixso-check"><span class="sd-pixso-dot ' + (backendOnline ? 'is-on' : '') + '"></span>Magpie 后端 <code>127.0.0.1:8899</code><b>' + (backendOnline ? '在线' : '离线') + '</b></div>' +
+            '      <div class="sd-pixso-check"><span class="sd-pixso-dot ' + (devOnline ? 'is-on' : '') + '"></span>插件服务 <code>localhost:5201</code><b>' + (devOnline ? '在线' : '离线') + '</b></div>' +
+            '    </div>' +
+            '    <div class="sd-pixso-actions">' +
+            '      <button type="button" class="sd-button sd-pixso-primary" data-pixso-action="launch"' + (PIXSO_STATUS.launching ? ' disabled' : '') + '>' + (PIXSO_STATUS.launching ? '正在打开命令窗口…' : (devOnline ? '打开插件终端 ↗' : '启动插件服务')) + '</button>' +
+            '      <button type="button" class="sd-button" data-pixso-action="pixso">打开 Pixso 网页版 ↗</button>' +
+            '      <button type="button" class="sd-ghost-button" data-pixso-action="refresh">重新检测</button>' +
+            '    </div>' +
+            (PIXSO_STATUS.message ? '<div class="sd-pixso-notice">' + esc(PIXSO_STATUS.message) + '</div>' : '') +
+            '  </div>' +
+
+            '  <div class="sd-pixso-card">' +
+            '    <div class="sd-pixso-card-head">' +
+            '      <span class="sd-pixso-step">01</span>' +
+            '      <h3>一键启动插件终端</h3>' +
+            '    </div>' +
+            '    <p>点上面的 <b>启动插件服务</b>，Magpie 会直接弹出一个命令窗口运行 <code>npm run dev</code>，无需自己打开终端或输入命令。窗口里能看到热更新日志，关闭窗口即停止插件服务。</p>' +
+            '    <div class="sd-pixso-hint">服务已在 5201 端口运行时，按钮会变成「打开插件终端」，避免重复启动。</div>' +
+            '  </div>' +
+
+            '  <div class="sd-pixso-card">' +
+            '    <div class="sd-pixso-card-head">' +
+            '      <span class="sd-pixso-step">02</span>' +
+            '      <h3>在 Pixso 里打开「Magpie 素材面板」</h3>' +
+            '    </div>' +
+            '    <ol class="sd-pixso-steps">' +
+            '      <li>点 <b>打开 Pixso 网页版</b>，进入任意设计文件。</li>' +
+            '      <li>打开顶部 <b>插件</b> 面板，点击右上角 <b>开发插件</b>（本地开发调试开关）。</li>' +
+            '      <li>在已监听 <code>localhost:5201</code> 的插件列表中运行 <b>Magpie 素材面板</b>。</li>' +
+            '      <li>之后每次使用，从 <b>插件 → 最近使用 / 我的插件</b> 点开即可；若面板空白，重新点一次开发插件。</li>' +
+            '    </ol>' +
+            '  </div>' +
+
+            '  <div class="sd-pixso-card">' +
+            '    <div class="sd-pixso-card-head">' +
+            '      <span class="sd-pixso-step">03</span>' +
+            '      <h3>桥接令牌与常见问题</h3>' +
+            '    </div>' +
+            '    <p>插件首次载入会自动从 Magpie 读取桥接令牌，用于把画布图层保存到图库，无需手动填写。想轮换令牌可删除图库目录下的 <code>.pixso-bridge-token</code> 文件后重启 Magpie。</p>' +
+            '    <div class="sd-pixso-hint">如果启动失败：确认 <code>pixso-plugin/node_modules</code> 已安装（缺失时在命令窗口运行 <code>npm install</code>），并且 5201 端口没有被其他程序占用。</div>' +
+            '  </div>' +
+            '</div>';
+
+        host.querySelectorAll('[data-pixso-action]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const action = btn.dataset.pixsoAction;
+                if (action === 'refresh') {
+                    refreshPixsoStatus();
+                } else if (action === 'launch') {
+                    launchPixsoDev();
+                } else if (action === 'pixso') {
+                    window.open(PIXSO_WEB_URL, '_blank', 'noopener');
+                }
+            });
+        });
+    }
+
+    function launchPixsoDev() {
+        if (PIXSO_STATUS.launching) return Promise.resolve();
+        PIXSO_STATUS.launching = true;
+        PIXSO_STATUS.message = '';
+        const main = el('sdMain');
+        if (main && ApiConfigState.view === 'pixso') renderPixsoBridgeView(main);
+        return apiFetch('/api/pixso-bridge/start', { method: 'POST' })
+            .then((data) => {
+                PIXSO_STATUS.launching = false;
+                PIXSO_STATUS.message = data.message ||
+                    (data.opened ? '已打开命令窗口，正在启动插件服务。' : '插件服务已经在运行中。');
+                if (data.status) PIXSO_STATUS.dev = !!data.status.running;
+                const target = el('sdMain');
+                if (target && ApiConfigState.view === 'pixso') renderPixsoBridgeView(target);
+                // The terminal takes a second or two to bind 5201.
+                setTimeout(() => refreshPixsoStatus(), 1500);
+            })
+            .catch((err) => {
+                PIXSO_STATUS.launching = false;
+                PIXSO_STATUS.message = (err && err.message)
+                    ? ('启动失败：' + err.message)
+                    : '启动失败，请检查 Magpie 后端。';
+                const target = el('sdMain');
+                if (target && ApiConfigState.view === 'pixso') renderPixsoBridgeView(target);
+            });
+    }
+
+    function probePixsoDevServer() {
+        // No-cors mode: we only care whether localhost:5201 answers, so the
+        // opaque response (status 0) still resolves when the server is up.
+        return fetch(PIXSO_DEV_URL + '/', { mode: 'no-cors', cache: 'no-store' })
+            .then(() => true)
+            .catch(() => false);
+    }
+
+    function refreshPixsoStatus() {
+        if (PIXSO_STATUS.checking) return Promise.resolve();
+        PIXSO_STATUS.checking = true;
+        const main = el('sdMain');
+        if (main && ApiConfigState.view === 'pixso') renderPixsoBridgeView(main);
+        return Promise.all([
+            apiFetch('/api/stats').then(() => true).catch(() => false),
+            probePixsoDevServer(),
+        ]).then(([backend, dev]) => {
+            PIXSO_STATUS.backend = backend;
+            PIXSO_STATUS.dev = dev;
+            PIXSO_STATUS.checking = false;
+            if (!dev && !PIXSO_STATUS.launching) {
+                PIXSO_STATUS.message = '插件服务未启动：点「启动插件服务」打开命令窗口。';
+            } else if (!backend) {
+                PIXSO_STATUS.message = 'Magpie 后端未响应，请确认服务正在 8899 端口运行。';
+            }
+            const target = el('sdMain');
+            if (target && ApiConfigState.view === 'pixso') renderPixsoBridgeView(target);
+        });
     }
 
     /**
@@ -3652,8 +3811,21 @@ function vendorGroupKey(vendor) {
     return (BRAND && BRAND.vendorKeyOf) ? BRAND.vendorKeyOf(vendor) : vendor;
 }
 
-    // The provider that owns the 「默认。 tag and must sit at the top of the
-    // provider column.
+    // A supplier is only runnable when it is enabled AND has both an API
+    // address and a key. OpenTu `hasRunnableProviderConfig`
+    // (utils/model-grouping.ts:52-59) plus `provider_ready` on the server
+    // (api_config.py:1508). The seeded 「默认渠道」 has a base URL and
+    // preloaded models but NO key, so without this gate its models appeared in
+    // the composer's picker and the channel itself took the first provider
+    // column even though nothing could actually be generated.
+    function isProviderConfigured(provider) {
+        if (!provider || provider.enabled === false) return false;
+        if (!String(provider.baseUrl || '').trim()) return false;
+        return providerHasKey(provider);
+    }
+
+    // The provider that owns the 「默认」 tag and must sit at the top of the
+    // provider column when it is configured.
     //
     // OpenTu `groupModelsByProvider` (utils/model-grouping.ts:62-75, :186-196)
     // resolves it in two steps:
@@ -3666,23 +3838,25 @@ function vendorGroupKey(vendor) {
     //
     // The groups are then sorted with the default FIRST and the rest by name
     // (model-grouping.ts:187-196). Magpie only did the name sort, so the
-    // 「默认。 supplier could end up anywhere in the column – and the model
+    // 「默认」 supplier could end up anywhere in the column – and the model
     // picker opened on an arbitrary vendor instead of the default one.
     //
     // Magpie's default channel is the seeded `default` profile (the one that
-    // carries the 「默认。 tag in the sidebar), so that is the fallback.
+    // carries the 「默认」 tag in the sidebar). When it has no key it cannot
+    // claim the top slot – fall back to the first runnable profile instead.
     function defaultProviderIdFor(providerProfiles) {
-        const managed = (providerProfiles || []).find((profile) => {
+        const profiles = providerProfiles || [];
+        const managed = profiles.find((profile) => {
             if (!String(profile.id || '').startsWith('tuzi-managed-')) return false;
             if (profile.pricingGroup !== 'default') return false;
-            // OpenTu `hasRunnableProviderConfig` (model-grouping.ts:52-59):
-            // enabled + a base URL + a key. A managed group without a key
-            // cannot serve any model, so it must not claim the top slot.
-            if (profile.enabled === false) return false;
-            if (!String(profile.baseUrl || '').trim()) return false;
-            return providerHasKey(profile);
+            return isProviderConfigured(profile);
         });
-        return managed ? managed.id : DEFAULT_PROVIDER_ID;
+        if (managed) return managed.id;
+        if (isProviderConfigured(findProvider(DEFAULT_PROVIDER_ID))) return DEFAULT_PROVIDER_ID;
+        const firstRunnable = profiles
+            .filter(isProviderConfigured)
+            .sort((a, b) => String(a.name || a.id || '').localeCompare(String(b.name || b.id || '')))[0];
+        return firstRunnable ? firstRunnable.id : DEFAULT_PROVIDER_ID;
     }
 
     function groupModelsByProvider(options, providerProfiles) {
@@ -3705,11 +3879,11 @@ function vendorGroupKey(vendor) {
     const groups = [];
     buckets.forEach((bucket, providerId) => {
         const profile = profileMap.get(providerId) || null;
-        // OpenTu model-grouping.ts:118-122 – a bucket whose profile is
-        // stopped is dropped from the provider columns. The models are still
-        // filtered out upstream (`allSelectableModels`), so this only
-        // matters for a bucket whose profile object is missing or stale.
-        if (profile && profile.enabled === false) return;
+        // A bucket whose profile is stopped or unconfigured is dropped from
+        // the provider columns. The models are filtered out upstream
+        // (`allSelectableModels`), so this only matters for a bucket whose
+        // profile object is missing or stale.
+        if (profile && !isProviderConfigured(profile)) return;
         const vendorMap = new Map();
         bucket.forEach((opt) => {
             const vendor = vendorGroupKey(modelVendor(modelOptionName(opt.value)));
@@ -3738,10 +3912,9 @@ function vendorGroupKey(vendor) {
     // "add a model" has nowhere to live. Mirrors model-grouping.ts:162-185.
     (providerProfiles || []).forEach((profile) => {
         if (buckets.has(profile.id)) return;
-        // A stopped supplier gets no column either – same rule as the
-        // bucket above (model-grouping.ts:118-122, 162-166).
-        if (profile.enabled === false) return;
-        if (!(profile.baseUrl && providerHasKey(profile))) return;
+        // An unconfigured supplier gets no column either – same rule as the
+        // bucket above (hasRunnableProviderConfig / provider_ready).
+        if (!isProviderConfigured(profile)) return;
         groups.push({
             providerId: profile.id,
             providerName: profile.name || profile.id,
@@ -6498,12 +6671,12 @@ const CHEVRON_LEFT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill=
         const prices = (ApiConfigState.pricingCache && ApiConfigState.pricingCache.prices) || {};
         const catalog = window.MagpieModelCatalog || null;
         ApiConfigState.providers.forEach((provider) => {
-            // OpenTu groupModelsByProvider (model-grouping.ts:118-122) skips a
-            // bucket whose profile is disabled – a stopped supplier's models
-            // are NOT offered in the picker. Without this the model dropdown
-            // kept listing a supplier the user had just stopped, and the
-            // request went to it anyway.
-            if (provider.enabled === false) return;
+            // A supplier without an API address + key cannot serve any model
+            // (provider_ready / hasRunnableProviderConfig). The seeded
+            // 「默认渠道」 ships with preloaded models but no key, so letting
+            // it through put the channel itself and its models in the
+            // composer's picker before the user had configured anything.
+            if (!isProviderConfigured(provider)) return;
             (provider.models || []).forEach((model) => {
                 const entry = {
                     value: encodeChannelModel(provider.id, model.name),
@@ -6558,10 +6731,12 @@ const CHEVRON_LEFT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill=
         return findProvider(decoded.channelId);
     }
 
+    // OpenTu `isAiConfigReady` / `resolveModelRequestConfig` plus the server's
+    // `provider_ready` (api_config.py:1508): a provider is usable only when it
+    // has an API address AND a key. `isProviderConfigured` also checks `enabled`,
+    // so the same rule governs the model list, the config panel and sending.
     function isModelReady(value) {
-        const provider = providerForModel(value);
-        if (!provider) return false;
-        return !!(provider.baseUrl && providerHasKey(provider));
+        return isProviderConfigured(providerForModel(value));
     }
 
     function setActiveModel(value) {
@@ -7167,6 +7342,7 @@ const CHEVRON_LEFT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill=
         normalizeProxyMode: normalizeProxyMode,
         showToast: showConfigToast,
         render: render,
+        refreshPixsoStatus: refreshPixsoStatus,
     };
 
     // Inline handlers in gallery.html call these by name.

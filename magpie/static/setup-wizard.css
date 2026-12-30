@@ -19,7 +19,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: rgba(15, 23, 42, 0.32);
+    background: rgba(17, 17, 19, .36);
     backdrop-filter: blur(2px);
 }
 
@@ -32,14 +32,12 @@
     flex-direction: column;
     gap: 18px;
     padding: 26px 26px 22px;
-    border-radius: 22px;
-    background: #ffffff;
-    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--shadow-dialog);
     overflow: hidden;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-                 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
-                 Roboto, Helvetica, Arial, sans-serif;
-    color: #0f172a;
+    font-family: var(--font-sans);
+    color: var(--text);
     -webkit-font-smoothing: antialiased;
 }
 
@@ -49,14 +47,14 @@
     margin: 0;
     font-size: 20px;
     font-weight: 800;
-    color: #0f172a;
+    color: var(--ink);
 }
 
 .sd-setup-sub {
     margin: 0;
     font-size: 13px;
     line-height: 1.6;
-    color: #64748b;
+    color: var(--muted);
 }
 
 .sd-setup-body {
@@ -81,12 +79,12 @@
     min-width: 0;
     height: 42px;
     padding: 0 13px;
-    border: 1px solid rgba(15, 23, 42, 0.08);
+    border: 1px solid var(--border-soft);
     border-radius: 12px;
     box-sizing: border-box;
     font-size: 14px;
     font-family: inherit;
-    color: #0f172a;
+    color: var(--ink);
     background: #fff;
     outline: none;
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
@@ -100,12 +98,11 @@
 
 .sd-setup-input::placeholder { color: #94a3b8; }
 
-.sd-setup-hint { font-size: 12px; line-height: 1.5; color: #64748b; }
+.sd-setup-hint { font-size: 12px; line-height: 1.5; color: var(--muted); }
 
 /* The key input reads as a credential, not as a plain text box. */
 .sd-setup-input--secret {
-    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
-        'Liberation Mono', monospace;
+    font-family: var(--font-mono);
     letter-spacing: 0.04em;
     border-color: rgba(245, 158, 11, 0.22);
 }
@@ -138,7 +135,7 @@
     max-height: 190px;
     overflow: auto;
     padding: 8px;
-    border: 1px solid rgba(15, 23, 42, 0.08);
+    border: 1px solid var(--border-soft);
     border-radius: 12px;
     background: #fbfcfd;
 }
@@ -158,7 +155,7 @@
 
 .sd-setup-model:hover { background: #f1f5f9; }
 
-.sd-setup-model input { accent-color: #f59e0b; }
+.sd-setup-model input { accent-color: var(--accent-warm); }
 
 .sd-setup-model-capability {
     margin-left: auto;
@@ -193,7 +190,7 @@
 
 .sd-setup-btn--ghost {
     background: #fff;
-    border-color: rgba(15, 23, 42, 0.08);
+    border-color: var(--border-soft);
     color: #334155;
 }
 

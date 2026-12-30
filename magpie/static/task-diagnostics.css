@@ -33,7 +33,7 @@
     align-items: center;
     gap: 2px;
     padding: 3px;
-    background: rgba(236, 236, 239, 0.7);
+    background: var(--seg-track);
     border-radius: var(--radius-pill);
 }
 
@@ -51,7 +51,7 @@
 }
 .td-range:hover { color: var(--ink); }
 .td-range--active {
-    background: #fff;
+    background: var(--surface);
     color: var(--ink);
     font-weight: 600;
     box-shadow: var(--shadow-pill);
@@ -157,7 +157,7 @@
     background: transparent;
     padding: 0;
     cursor: pointer;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 10px;
     font-weight: 700;
     color: var(--danger);
@@ -219,7 +219,7 @@
     background: var(--surface-soft);
     padding: 1px 5px;
     cursor: pointer;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 9px;
     color: var(--muted);
 }
@@ -332,7 +332,7 @@
     background: var(--muted);
 }
 .td-status--pending { background: #71717A; }
-.td-status--processing { background: #5A4FCF; }
+.td-status--processing { background: var(--accent); }
 .td-status--completed { background: #15803D; }
 .td-status--failed { background: #BE1744; }
 .td-status--cancelled { background: #A1A1AA; }

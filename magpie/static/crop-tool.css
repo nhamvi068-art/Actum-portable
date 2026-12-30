@@ -16,27 +16,27 @@
     height: 100%;
     max-width: 100%;
     max-height: calc(100vh - 190px);
-    border-radius: 18px;
+    border-radius: var(--radius-lg);
     overflow: hidden;
     background: transparent;
 }
 
 .cropper-wrap-box,
 .cropper-canvas {
-    border-radius: 18px;
+    border-radius: var(--radius-lg);
 }
 
 /* 选区描边走主题强调色，和项目里其它选中态一致（默认 #39f 太跳）。 */
 .cropper-view-box {
-    outline-color: var(--accent, #39f);
+    outline-color: var(--accent);
     outline-style: solid;
 }
 .cropper-line,
 .cropper-point {
-    background-color: var(--accent, #39f);
+    background-color: var(--accent);
 }
 .cropper-point.point-se::before {
-    background-color: var(--accent, #39f);
+    background-color: var(--accent);
 }
 
 /* 遮罩比默认浅一档：原图主体要看得清，只压暗选区外。 */
@@ -85,10 +85,6 @@
     flex: 1 1 auto;
     min-width: 0;
     overflow-x: auto;
-    scrollbar-width: none;
-}
-.crop-dock__ratios::-webkit-scrollbar {
-    display: none;
 }
 .crop-dock__ratios .blur-dock__seg-btn {
     white-space: nowrap;

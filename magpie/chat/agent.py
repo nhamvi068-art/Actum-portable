@@ -279,7 +279,8 @@ class ChatAgent(BaseAgent):
                                   scope_folder_id=scope_folder_id,
                                   lib_path=lib_path or "",
                                   attached_images=images,
-                                  available_tools=self.tools)
+                                  available_tools=self.tools,
+                                  session_id=None)
 
         text, trace, used_model, provider_name = llm.chat(
             db,
@@ -347,7 +348,8 @@ class SkillCreatorAgent(BaseAgent):
         def tool_runner(name, arguments):
             return tools.run_tool(db, name, arguments,
                                   lib_path=lib_path or "",
-                                  available_tools=self.tools)
+                                  available_tools=self.tools,
+                                  session_id=None)
 
         text, trace, used_model, provider_name = llm.chat(
             db,

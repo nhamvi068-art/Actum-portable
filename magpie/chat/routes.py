@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import mimetypes
 import threading
+import time
 import uuid
 
 from fastapi import HTTPException, Request, UploadFile
@@ -194,7 +195,54 @@ def _stop_turn(session_id):
 def register_chat_routes(app):
     """把对话相关的路由注册到 FastAPI 应用上。"""
 
-    # ── 附件 ────────────────────────────────────────────────────────────
+    @app.post("/api/chat/tools/confirm")
+    async def chat_confirm_tool(body: dict = None):
+        """用户对一次破坏性工具调用做明确确认 / 拒绝。
+
+        前端在模型请求删除类工具时弹出确认框；确认后带着同一组
+        ``tool`` / ``arguments`` / ``sessionId`` 调这个接口，服务端
+        为这一组参数签发一次性 token（5 分钟内有效），并唤醒正在
+        等待的执行线程。
+        """
+        body = body or {}
+        name = str(body.get("tool") or "")
+        if name not in tools.DANGEROUS_TOOLS:
+            raise HTTPException(status_code=400, detail="该工具不需要确认")
+        if not tools.dangerous_tools_enabled(_db()):
+            return JSONResponse(
+                {"ok": False, "error": "破坏性工具当前已禁用，请先在设置里开启"},
+                status_code=403,
+            )
+        arguments = body.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            raise HTTPException(status_code=400, detail="arguments 必须是对象")
+        # 只保留处理函数真正认识的参数，和 run_tool 的过滤保持一致。
+        handler = tools.build_tool_map(_db()).get(name)
+        if handler is not None:
+            import inspect
+            accepted = set(inspect.signature(handler).parameters)
+            arguments = {k: v for k, v in arguments.items() if k in accepted}
+        session_id = str(body.get("sessionId") or "")
+        rejected = body.get("decision") == "reject"
+        db = _db()
+        token = tools._confirmation_token(session_id, name, arguments)
+        try:
+            raw = db.get_setting("chat_tool_confirmations", "")
+            approvals = json.loads(raw or "[]")
+            if not isinstance(approvals, list):
+                approvals = []
+        except (TypeError, ValueError):
+            approvals = []
+        now = int(time.time())
+        approvals = [a for a in approvals
+                     if isinstance(a, dict) and now - int(a.get("ts") or 0) <= 300]
+        approvals.append({"token": token, "ts": now, "rejected": rejected})
+        db.set_setting("chat_tool_confirmations",
+                       json.dumps(approvals[-50:], ensure_ascii=False))
+        tools.consume_confirmation(db, session_id, name, arguments)
+        return {"ok": True, "rejected": rejected}
+
+# ── 附件 ────────────────────────────────────────────────────────────
 
     @app.post("/api/chat/upload")
     async def chat_upload(files: list[UploadFile]):
@@ -314,10 +362,13 @@ def register_chat_routes(app):
         会被「新建对话」的复用逻辑抢走。
         """
         body = body or {}
+        agent_name = body.get("agentName") or "chat"
+        # 只接受注册表里真实存在的 Agent —— 不接受客户端自造的角色名。
+        agent_module.get_agent(agent_name)
         session = store.create_session(
             _db(),
             title=(body.get("title") or "").strip(),
-            agent_name=body.get("agentName") or "chat",
+            agent_name=agent_name,
             model=body.get("model") or "",
         )
         for image_id in body.get("references") or []:
@@ -773,6 +824,8 @@ def register_chat_routes(app):
             raise HTTPException(status_code=404, detail="会话不存在")
 
         agent_name = body.get("agentName") or session.get("agentName") or "chat"
+        # 服务端只认注册表里的 Agent，避免客户端用任意名字绕过工具限制。
+        agent_module.get_agent(agent_name)
         # The conversation assistant has no model picker: the model is decided
         # by the active model preset (设置 → 模型预设 → 文本). Any model the
         # client sends — or that an older session stored — is ignored on

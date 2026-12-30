@@ -379,6 +379,9 @@ def run_turn(db, bus, session_id, turn_id, message_id, messages,
                     "name": name,
                     "displayName": tools.DISPLAY_NAMES.get(name, name),
                     "inputSummary": results.summarize_arguments(arguments),
+                    "arguments": arguments,
+                    "title": tools.DISPLAY_NAMES.get(name, name),
+                    "summary": results.summarize_arguments(arguments),
                 }, toolCallId=call_id)
 
                 if call.get("parseError"):
@@ -395,7 +398,9 @@ def run_turn(db, bus, session_id, turn_id, message_id, messages,
                                             scope_folder_id=scope_folder_id,
                                             lib_path=lib_path or "",
                                             attached_images=attached_images,
-                                            available_tools=tools_list)
+                                            available_tools=tools_list,
+                                            session_id=session_id,
+                                            should_stop=should_stop)
                 duration_ms = int((time.monotonic() - started) * 1000)
 
                 payload = result.to_display_payload()

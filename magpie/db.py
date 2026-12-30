@@ -1079,6 +1079,7 @@ CREATE TABLE IF NOT EXISTS batch_canvas_refs (
     image_id     INTEGER NOT NULL,
     code         TEXT DEFAULT '',      -- REF_01 这种代号，提示词靠它对应
     category     TEXT DEFAULT '',      -- 主图 / A+图 …
+    slot_type    TEXT DEFAULT 'ref',   -- fourView / person / mood / sellingPoint / ref
     label        TEXT DEFAULT '',
     -- 「group」在 SQLite 里是保留字 —— 列名用 group_index，
     -- 对外的 JSON 字段仍然叫 ``group``。
@@ -1464,6 +1465,7 @@ class ImageDB:
             " image_id INTEGER NOT NULL,"
             " code TEXT DEFAULT '',"
             " category TEXT DEFAULT '',"
+            " slot_type TEXT DEFAULT 'ref',"
             " label TEXT DEFAULT '',"
             " group_index INTEGER DEFAULT 0,"
             " is_last_in_group INTEGER DEFAULT 0,"
@@ -1485,6 +1487,12 @@ class ImageDB:
         try:
             self.conn.execute(
                 "ALTER TABLE batch_canvas_cards ADD COLUMN result_image_id INTEGER")
+        except sqlite3.OperationalError:
+            pass
+        # 旧库的参考图池没有 slot_type —— 单独补列，旧行归为兼容 ref。
+        try:
+            self.conn.execute(
+                "ALTER TABLE batch_canvas_refs ADD COLUMN slot_type TEXT DEFAULT 'ref'")
         except sqlite3.OperationalError:
             pass
         # 卡片上的「用户显式改过什么」—— 单独一条迁移。

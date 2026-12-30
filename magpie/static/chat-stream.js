@@ -169,6 +169,51 @@
             });
         }
 
+        /**
+         * 破坏性工具需要用户**逐次确认**。
+         *
+         * 后端 ``tools.run_tool`` 对 ``DANGEROUS_TOOLS`` 校验一次性
+         * token；这里把模型请求的参数摊开给用户看，用户点「确认」
+         * 后才 POST ``/api/chat/tools/confirm`` 签发 token，模型的
+         * 下一次调用才会真正执行。参数不完全一致时 token 不匹配，
+         * 自动拒绝。
+         */
+        function confirmDangerousTool(call) {
+            const name = call.name || call.displayName || '删除';
+            const display = call.display || call;
+            const detail = display.summary || call.outputSummary || call.error || '';
+            const summary = [display.title || toolsName(name), detail]
+                .filter(Boolean).join('：');
+            const dialog = (window.MagpieDialog && window.MagpieDialog.confirm)
+                ? window.MagpieDialog
+                : (window.MagpiePrompt && window.MagpiePrompt.confirm
+                    ? window.MagpiePrompt : null);
+            return Promise.resolve(dialog
+                ? dialog.confirm(
+                    '图库助手请求执行破坏性操作',
+                    { body: summary || name, okText: '确认执行', danger: true }
+                ) : false).then((ok) => {
+                if (!ok) return false;
+                return fetch('/api/chat/tools/confirm', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        tool: name,
+                        arguments: call.arguments || {},
+                        sessionId: state.sessionId || '',
+                        decision: ok ? 'approve' : 'reject',
+                    }),
+                }).then((res) => res.ok && res.json().then((d) => !!d.ok))
+                  .catch(() => false);
+            });
+        }
+
+        function toolsName(name) {
+            return (window.MagpieChatTools
+                && window.MagpieChatTools.DISPLAY_NAMES
+                && window.MagpieChatTools.DISPLAY_NAMES[name]) || name;
+        }
+
         // ── 发布节流 ──────────────────────────────────────────────
         let pending = false;
         let frame = null;
@@ -280,10 +325,26 @@
                     schedulePublish();
                     break;
                 case 'tool.start':
-                case 'tool.end':
                     applyToolEvent(turn, event);
+                    if (!event.replay) {
+                        const startData = event.data || {};
+                        const startName = startData.name || '';
+                        if ((startName === 'image_delete'
+                                || startName === 'folder_delete'
+                                || startName === 'skill_delete')
+                                && !confirmDangerousTool({
+                                    name: startName,
+                                    displayName: startData.displayName || '',
+                                    arguments: startData.arguments || {},
+                                    display: startData,
+                                })) {
+                            // 用户没批准 —— 别把「等确认」留在界面上。
+                            turn.status = 'done';
+                        }
+                    }
                     schedulePublish();
                     break;
+                case 'tool.end':
                 case 'message.phase':
                     // 进度事件：上下文压缩、上游重试。
                     // 对齐 99AI 的 ``message.phase`` —— 它给的是「正在

@@ -455,6 +455,7 @@
             bodyBackground: '#fff',
             border: 0,
             radius: 18,
+            class: 'winbox-settings-window',
         };
     }
 
@@ -467,6 +468,7 @@
         if (typeof window.WinBox !== 'function') return null;
         wb = new window.WinBox(windowOptions());
         STATE.winbox = wb;
+        if (wb.window) wb.window.classList.add('winbox-settings-window');
         wb.addControl({
             index: 0,
             class: 'wb-pm-history',
