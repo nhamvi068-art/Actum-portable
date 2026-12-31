@@ -144,6 +144,71 @@
         { key: 'gen', label: '生成图', hint: '放在左侧的大图' },
     ];
 
+    /* ── 指令的四模块池图 ─────────────────────────────────────────
+       与批量画布参考图池的固定槽位完全一致（见 batch-canvas 的
+       POOL_SLOT_CONFIG）：四视图单张绑定主图，其余三模块支持多张。
+       slotType 必须与后端 POOL_SLOT_TYPES / 画布 SLOT_TYPES 对齐。 */
+    const POOL_SLOTS = [
+        { type: 'fourView', step: '1. 四视图', label: '四视图', hint: '必填 · 锁定造型细节', required: true, multi: false },
+        { type: 'person', step: '2. 人物', label: '人物', hint: '可选 · 支持多张', required: false, multi: true },
+        { type: 'mood', step: '3. 调性图', label: '调性图', hint: '可选 · 支持多张', required: false, multi: true },
+        { type: 'sellingPoint', step: '4. 卖点图', label: '卖点图', hint: '必填 ≥1 张', required: true, multi: true },
+    ];
+
+    function emptyPool() {
+        return { fourView: [], person: [], mood: [], sellingPoint: [] };
+    }
+
+    function poolThumbUrl(imageId) {
+        const id = Number(imageId);
+        return id > 0 ? '/api/thumb/' + id + '?w=400' : '';
+    }
+
+    function poolEntryUrl(entry) {
+        if (!entry) return '';
+        return String(entry.url || entry.src || poolThumbUrl(entry.imageId));
+    }
+
+    /** 一条记录的池图（已归一化 [{imageId, slotType}]）；旧指令用 ref1/ref2 映射兜底。 */
+    function poolImagesFromItem(item) {
+        if (!item) return [];
+        if (Array.isArray(item.poolImages) && item.poolImages.length) {
+            return item.poolImages.filter((e) => e && Number(e.imageId) > 0 &&
+                POOL_SLOTS.some((s) => s.type === e.slotType));
+        }
+        if ((item.category || 'image') === 'instruction') {
+            const out = [];
+            if (Number(item.ref1ImageId) > 0) out.push({ imageId: Number(item.ref1ImageId), slotType: 'fourView' });
+            if (Number(item.ref2ImageId) > 0) out.push({ imageId: Number(item.ref2ImageId), slotType: 'sellingPoint' });
+            return out;
+        }
+        return [];
+    }
+
+    function editorPoolFromItem(item) {
+        const pool = emptyPool();
+        poolImagesFromItem(item).forEach((entry) => {
+            const src = poolThumbUrl(entry.imageId);
+            if (!src) return;
+            pool[entry.slotType].push({
+                src: src, imageId: Number(entry.imageId),
+                dirty: false, gallery: false,
+                uid: 'p' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+            });
+        });
+        return pool;
+    }
+
+    function poolFlatCells(pool) {
+        const out = [];
+        POOL_SLOTS.forEach((slot) => {
+            ((pool && pool[slot.type]) || []).forEach((cell, index) => {
+                out.push({ slotType: slot.type, index: index, cell: cell });
+            });
+        });
+        return out;
+    }
+
     /** Report a failure to the user. */
     function reportError(prefix, err) {
         const message = (err && err.message) ? err.message : String(err || '');
@@ -991,6 +1056,21 @@
      * @returns {{main: string, side: string[]}}
      */
     function promptImages(item) {
+        item = item || {};
+        // 指令卡：优先四视图作大图，其余池图作侧图（无生成图概念）。
+        if ((item.category || '') === 'instruction') {
+            const pool = poolImagesFromItem(item);
+            if (pool.length) {
+                const entryUrl = (e) => String((e && (e.url || e.src)) || poolThumbUrl(e.imageId));
+                const byType = (t) => pool.filter((e) => e.slotType === t)
+                    .map(entryUrl).filter(Boolean);
+                const fv = byType('fourView');
+                const rest = pool.map(entryUrl).filter(Boolean);
+                const main = fv.length ? fv[0] : (rest[0] || '');
+                const side = rest.filter((u) => u !== main);
+                if (main) return { main: main, side: side };
+            }
+        }
         const gen = String(item.gen || '');
         const ref1 = String(item.ref1 || '');
         const ref2 = String(item.ref2 || '');
@@ -1316,6 +1396,9 @@
         ref1ImageId: null,
         ref2ImageId: null,
         genImageId: null,
+        // 指令模式的四模块池图：{fourView:[cell], person:[], mood:[], sellingPoint:[]}
+        // cell = {src, imageId, dirty(新上传的本地图), gallery(图库直选只引用), uid}
+        pool: { fourView: [], person: [], mood: [], sellingPoint: [] },
         saving: false,
     };
 
@@ -1416,7 +1499,94 @@
             '</label></div>' +
 
             // ── 图片上传 + 缩略图预览 ───────────────────────────
-            '<div class="sd-section">' +
+            uploadSectionHtml() +
+
+            '</div></div></div></div></div>';
+    }
+
+    /**
+     * The card's own layout, drawn with the pictures at hand.
+     *
+     * It is the very same markup the card uses — so what the editor
+     * shows is what the card will show, and there is no stitched
+     * cover in between to go out of date.
+     */
+    function isInstructionEditor() {
+        return EDITOR.category === 'instruction';
+    }
+
+    function poolCellSlot(cell, slot, target) {
+        const src = cell ? cell.src : '';
+        const label = slot.label + (target === 'new' ? '' : ' ' + (Number(target) + 1));
+        const classes = 'sd-upload-slot' + (src ? ' sd-upload-slot--filled' : '');
+        return '<div class="sd-upload-wrap sd-pool-cell">' +
+            '<label class="' + classes + '">' +
+            (src
+                ? '<img src="' + esc(src) + '" alt="' + esc(label) + '" />'
+                : '<span class="sd-upload-slot__label">' + esc(label) + '<br><small>点击上传</small></span>') +
+            '<input type="file" accept="image/*" data-pe-pool-upload="' + slot.type + '" data-pe-pool-index="' + esc(String(target)) + '" />' +
+            '</label>' +
+            (src
+                ? '<button type="button" class="sd-upload-remove" data-pe-pool-remove="' + slot.type + ':' + esc(String(target)) + '" ' +
+                    'title="移除这张图" aria-label="移除这张图">' +
+                    '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" ' +
+                    'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" ' +
+                    'aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>' +
+                    '</button>'
+                : '') +
+            '<button type="button" class="sd-upload-from-gallery" data-pe-pool-gallery="' + slot.type + ':' + esc(String(target)) + '" ' +
+                'title="从图库里挑一张图放到这个槽位">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+                'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/>' +
+                '<path d="m4.5 18.5 5-5 4 4 3-3 3 3"/></svg>从图库选取</button>' +
+            '</div>';
+    }
+
+    function poolRowHtml(slot) {
+        const cells = (EDITOR.pool && EDITOR.pool[slot.type]) || [];
+        let cellsHtml = cells.map((cell, i) => poolCellSlot(cell, slot, i)).join('');
+        if (slot.multi || !cells.length) {
+            cellsHtml += poolCellSlot(null, slot, 'new');
+        }
+        return '<div class="sd-pool-row" data-pe-pool-row="' + slot.type + '">' +
+            '<div class="sd-pool-row__head">' +
+            '<span class="sd-pool-row__step">' + esc(slot.step) + '</span>' +
+            '<span class="sd-pool-row__req' + (slot.required ? ' is-required' : '') + '">' +
+            (slot.required ? '必填' : '可选') + '</span>' +
+            '<span class="sd-pool-row__hint">' + esc(slot.hint) + '</span>' +
+            '<span class="sd-pool-row__count">' + cells.length + '</span>' +
+            '</div>' +
+            '<div class="sd-pool-row__cells">' + cellsHtml +
+            (slot.multi
+                ? '<button type="button" class="sd-pool-add" data-pe-pool-add="' + slot.type + '" ' +
+                    'title="添加一格' + esc(slot.label) + '"><span>+</span>添加</button>'
+                : '') +
+            '</div></div>';
+    }
+
+    function poolSectionInnerHtml() {
+        return '<div class="sd-pool-editor" data-pe-pool>' +
+            POOL_SLOTS.map(poolRowHtml).join('') +
+            '</div>';
+    }
+
+    function uploadSectionHtml() {
+        if (isInstructionEditor()) {
+            return '<div class="sd-section">' +
+                '<div class="sd-grid sd-grid--stacked">' +
+                '<div class="sd-field sd-field--column">' +
+                '<span class="sd-label sd-label--stacked">上传四模块参考图（与批量画布参考图池一致）</span>' +
+                poolSectionInnerHtml() +
+                '<span class="sd-field-hint">在批量画布「文本生成」选中这条指令时，文案会填入需求输入栏，四张图会按模块填入参考图池；之后在池子里逐格替换即可。</span>' +
+                '</div>' +
+                '<div class="sd-field sd-field--column">' +
+                '<span class="sd-label sd-label--stacked">卡片缩略图预览</span>' +
+                previewBentoHtml() +
+                '</div>' +
+                '</div></div>';
+        }
+        return '<div class="sd-section">' +
             '<div class="sd-grid sd-grid--stacked">' +
             '<div class="sd-field sd-field--column">' +
             '<span class="sd-label sd-label--stacked">上传参考图（1~2 张）与生成图（1 张）</span>' +
@@ -1430,25 +1600,31 @@
             '<span class="sd-label sd-label--stacked">卡片缩略图预览</span>' +
             previewBentoHtml() +
             '</div>' +
-            '</div></div>' +
-
-            '</div></div></div></div></div>';
+            '</div></div>';
     }
 
-    /**
-     * The card's own layout, drawn with the pictures at hand.
-     *
-     * It is the very same markup the card uses — so what the editor
-     * shows is what the card will show, and there is no stitched
-     * cover in between to go out of date.
-     */
+    function editorPoolPreviewItem() {
+        const poolImages = poolFlatCells(EDITOR.pool || emptyPool()).map((f) => ({
+            imageId: f.cell.imageId || 0,
+            slotType: f.slotType,
+            url: f.cell.src,
+        }));
+        return {
+            category: 'instruction',
+            gen: '', ref1: '', ref2: '', cover: EDITOR.legacyCover,
+            poolImages: poolImages,
+        };
+    }
+
     function previewBentoHtml() {
-        const images = promptImages({
-            gen: EDITOR.gen,
-            ref1: EDITOR.ref1,
-            ref2: EDITOR.ref2,
-            cover: EDITOR.legacyCover,
-        });
+        const images = isInstructionEditor()
+            ? promptImages(editorPoolPreviewItem())
+            : promptImages({
+                gen: EDITOR.gen,
+                ref1: EDITOR.ref1,
+                ref2: EDITOR.ref2,
+                cover: EDITOR.legacyCover,
+            });
         if (!images.main) {
             return '<div class="sd-cover-preview sd-cover-preview--empty">' +
                 '<span class="sd-cover-preview__hint">上传图片后这里会实时显示卡片缩略图</span>' +
@@ -1534,11 +1710,19 @@
         const body = el('peBody');
         if (!body) return;
 
-        const grid = body.querySelector('.sd-upload-grid');
-        if (grid) {
-            grid.innerHTML = SLOTS.map((slot) =>
-                uploadSlot(slot.key, slot.label, EDITOR[slot.key], slot.key === 'gen')).join('');
-            bindUploadSlots(grid);
+        if (isInstructionEditor()) {
+            const wrap = body.querySelector('[data-pe-pool]');
+            if (wrap) {
+                wrap.innerHTML = POOL_SLOTS.map(poolRowHtml).join('');
+                bindUploadSlots(wrap);
+            }
+        } else {
+            const grid = body.querySelector('.sd-upload-grid');
+            if (grid) {
+                grid.innerHTML = SLOTS.map((slot) =>
+                    uploadSlot(slot.key, slot.label, EDITOR[slot.key], slot.key === 'gen')).join('');
+                bindUploadSlots(grid);
+            }
         }
 
         // The preview is the card's own layout — the same markup, so
@@ -1644,6 +1828,71 @@
                 refreshUploadSlots();
             });
         });
+
+        // ── 指令四模块池格 ──────────────────────────────────────
+        if (!EDITOR.pool) EDITOR.pool = emptyPool();
+        scope.querySelectorAll('[data-pe-pool-gallery]').forEach((button) => {
+            button.onclick = (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const target = String(button.dataset.pePoolGallery || '');
+                if (window.MagpiePromptPresets && typeof window.MagpiePromptPresets.openGalleryPoolCell === 'function') {
+                    window.MagpiePromptPresets.openGalleryPoolCell(target);
+                }
+            };
+        });
+        scope.querySelectorAll('[data-pe-pool-upload]').forEach((input) => {
+            input.addEventListener('change', (event) => {
+                const file = event.target.files && event.target.files[0];
+                if (!file) return;
+                const type = input.dataset.pePoolUpload;
+                const rawIndex = String(input.dataset.pePoolIndex || 'new');
+                if (!POOL_SLOTS.some((s) => s.type === type)) return;
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const result = e.target && e.target.result;
+                    if (typeof result !== 'string') return;
+                    if (!EDITOR.pool) EDITOR.pool = emptyPool();
+                    const cell = {
+                        src: result, imageId: null, dirty: true, gallery: false,
+                        uid: 'p' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+                    };
+                    if (rawIndex === 'new') {
+                        EDITOR.pool[type].push(cell);
+                    } else {
+                        const idx = Number(rawIndex);
+                        if (idx >= 0 && idx < EDITOR.pool[type].length) EDITOR.pool[type][idx] = cell;
+                        else EDITOR.pool[type].push(cell);
+                    }
+                    refreshUploadSlots();
+                };
+                reader.readAsDataURL(file);
+            });
+        });
+        scope.querySelectorAll('[data-pe-pool-remove]').forEach((button) => {
+            button.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const parts = String(button.dataset.pePoolRemove || '').split(':');
+                const type = parts[0];
+                const idx = Number(parts[1]);
+                if (!POOL_SLOTS.some((s) => s.type === type)) return;
+                if (idx >= 0 && EDITOR.pool && EDITOR.pool[type]) {
+                    EDITOR.pool[type].splice(idx, 1);
+                }
+                refreshUploadSlots();
+            });
+        });
+        scope.querySelectorAll('[data-pe-pool-add]').forEach((button) => {
+            button.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const type = button.dataset.pePoolAdd;
+                const row = button.closest('[data-pe-pool-row]');
+                const input = row && row.querySelector('[data-pe-pool-index="new"]');
+                if (input) input.click();
+            });
+        });
     }
 
     /**
@@ -1675,6 +1924,70 @@
 
         EDITOR.saving = true;
         try {
+            const instructionMode = isInstructionEditor();
+            let poolImagesPayload = null;
+            const poolOwnImages = [];
+            if (instructionMode) {
+                if (!EDITOR.pool) EDITOR.pool = emptyPool();
+                const pending = [];
+                poolFlatCells(EDITOR.pool).forEach((flat) => {
+                    const cell = flat.cell;
+                    if (!cell) return;
+                    if (cell.gallery && Number(cell.imageId) > 0) {
+                        pending.push({ kind: 'ready', slotType: flat.slotType, cell: cell, imageId: Number(cell.imageId) });
+                    } else if (cell.dirty && cell.src) {
+                        pending.push({ kind: 'upload', slotType: flat.slotType, cell: cell });
+                    } else if (Number(cell.imageId) > 0) {
+                        pending.push({ kind: 'ready', slotType: flat.slotType, cell: cell, imageId: Number(cell.imageId) });
+                    }
+                });
+                const uploadsPool = [];
+                pending.forEach((item, i) => {
+                    if (item.kind !== 'upload') return;
+                    item.uploadKey = 'pool_' + item.slotType + '_' + i;
+                    item.uploadIndex = uploadsPool.length;
+                    uploadsPool.push(item);
+                });
+                for (const item of uploadsPool) {
+                    const blob = await dataUrlToBlob(item.cell.src);
+                    item.blob = blob;
+                    if (!blob) item.dead = true;
+                }
+                const liveUploads = uploadsPool.filter((i) => i.blob && !i.dead);
+                if (liveUploads.length && typeof s.uploadAssets === 'function') {
+                    const assets = await s.uploadAssets(liveUploads.map((i) => ({
+                        slot: i.uploadKey, key: i.uploadKey, blob: i.blob,
+                    })));
+                    const bySlot = {};
+                    (assets || []).forEach((asset, index) => {
+                        if (!asset || !asset.imageId) return;
+                        const key = asset.slot || (liveUploads[index] && liveUploads[index].uploadKey) || '';
+                        if (key) bySlot[key] = Number(asset.imageId);
+                    });
+                    liveUploads.forEach((item) => {
+                        const id = bySlot[item.uploadKey];
+                        if (id > 0) {
+                            item.cell.imageId = id;
+                            item.cell.dirty = false;
+                            poolOwnImages.push(id);
+                        } else {
+                            item.dead = true;
+                        }
+                    });
+                } else {
+                    // 没有上传通道时本地新图无 id 可存 —— 整格丢弃，不留假引用。
+                    liveUploads.forEach((i) => { i.dead = true; });
+                }
+                poolImagesPayload = [];
+                POOL_SLOTS.forEach((slot) => {
+                    ((EDITOR.pool && EDITOR.pool[slot.type]) || []).forEach((cell) => {
+                        const id = Number(cell && cell.imageId);
+                        if (!(id > 0)) return;
+                        if (slot.type === 'fourView' && poolImagesPayload.some((e) => e.slotType === 'fourView')) return;
+                        poolImagesPayload.push({ imageId: id, slotType: slot.type });
+                    });
+                });
+            }
             // ── 1. 上传用户新选的那几张图 ──────────────────────
             // 每个槽位记住自己的图片 —— 上传的结果按槽位对号入座，
             // 不会再因为少了一张就把后面的图错位。
@@ -1684,7 +1997,7 @@
                 gen: EDITOR.genImageId,
             };
 
-            const changed = SLOTS.filter((slot) => EDITOR.changed[slot.key]);
+            const changed = instructionMode ? [] : SLOTS.filter((slot) => EDITOR.changed[slot.key]);
             const uploads = [];
             // 这张卡**自己拥有**的图片 —— 删卡片时只删这些。用户从项目
             // 图库里挑来的图只是被引用，不该跟着卡片一起消失。
@@ -1747,19 +2060,32 @@
                 const key = slot.key + 'ImageId';
                 payload[key] = ids[slot.key];
             });
+            if (instructionMode) {
+                payload.poolImages = poolImagesPayload || [];
+                // 旧 ref1/ref2 已迁入四模块池 —— 保存时清空旧列，
+                // 否则前端兼容映射会把用户刚删掉的池图按 ref1/ref2 复活。
+                payload.ref1ImageId = null;
+                payload.ref2ImageId = null;
+                payload.genImageId = null;
+                if (EDITOR.coverImageId != null) payload.coverImageId = null;
+            }
 
             // 这张卡自己拥有的图片 —— 服务端靠它决定删卡片时能删哪些图。
-            if (ownImages.length) payload.ownImages = ownImages;
+            const allOwnImages = ownImages.concat(poolOwnImages);
+            if (allOwnImages.length) payload.ownImages = allOwnImages;
+            else if (instructionMode) payload.ownImages = [];
 
             let saved = null;
             if (EDITOR.id) {
                 saved = await s.update(EDITOR.id, payload);
             } else {
                 // 新建的方案：没选图的槽位直接是空的。
-                SLOTS.forEach((slot) => {
-                    const key = slot.key + 'ImageId';
-                    if (payload[key] === undefined) payload[key] = ids[slot.key];
-                });
+                if (!instructionMode) {
+                    SLOTS.forEach((slot) => {
+                        const key = slot.key + 'ImageId';
+                        if (payload[key] === undefined) payload[key] = ids[slot.key];
+                    });
+                }
                 saved = await s.add(content, EDITOR.category, Object.assign({}, payload, {
                     // 新建必须真的新增：同标题/同文案不能把旧卡覆盖掉。
                     createOnly: true,
@@ -1812,6 +2138,7 @@
         EDITOR.ref1ImageId = null;
         EDITOR.ref2ImageId = null;
         EDITOR.genImageId = null;
+        EDITOR.pool = emptyPool();
     }
 
     /**
@@ -1866,6 +2193,7 @@
             EDITOR.ref2ImageId = null;
             EDITOR.genImageId = null;
         }
+        EDITOR.pool = scheme ? editorPoolFromItem(scheme) : emptyPool();
         renderEditor();
     }
 
@@ -1917,6 +2245,7 @@
                 ref1: '',
                 ref2: '',
                 gen: '',
+                poolImages: [],
             };
             // The cover comes from the library — it is fetched and
             // inlined, so the exported file does not depend on this
@@ -1936,6 +2265,12 @@
             if (item.gen) {
                 const dataUrl = await fetchImageAsDataUrl(item.gen);
                 if (dataUrl) record.gen = dataUrl;
+            }
+            for (const entry of poolImagesFromItem(item)) {
+                const url = poolThumbUrl(entry.imageId);
+                if (!url) continue;
+                const dataUrl = await fetchImageAsDataUrl(url);
+                if (dataUrl) record.poolImages.push({ slotType: entry.slotType, image: dataUrl });
             }
             records.push(record);
         }
@@ -2058,6 +2393,37 @@
                         options[key + 'ImageId'] = asset.imageId;
                     });
                 }
+                // 指令四模块池图：逐张内联图重新上传，按 slotType 落 poolImages。
+                const poolEntries = Array.isArray(record.poolImages) ? record.poolImages : [];
+                if (poolEntries.length && typeof s.uploadAssets === 'function') {
+                    const poolUploads = [];
+                    for (let pi = 0; pi < poolEntries.length; pi += 1) {
+                        const entry = poolEntries[pi] || {};
+                        const slotType = entry.slotType;
+                        if (!POOL_SLOTS.some((sl) => sl.type === slotType)) continue;
+                        const src = entry.image || entry.dataUrl || entry.src || entry.url || '';
+                        const blob = src ? await dataUrlToBlob(src) : null;
+                        if (blob) poolUploads.push({ slot: 'pool_' + slotType + '_' + pi, key: 'pool_' + slotType + '_' + pi, blob: blob, slotType: slotType });
+                    }
+                    if (poolUploads.length) {
+                        const uploadedPool = await s.uploadAssets(poolUploads);
+                        const bySlot = {};
+                        uploadedPool.forEach((asset, index) => {
+                            if (!asset || !asset.imageId) return;
+                            const key = asset.slot || (poolUploads[index] && poolUploads[index].slot) || '';
+                            if (key) bySlot[key] = Number(asset.imageId);
+                        });
+                        options.poolImages = poolUploads.filter((u) => bySlot[u.slot] > 0)
+                            .map((u) => ({ imageId: bySlot[u.slot], slotType: u.slotType }));
+                        options.ownImages = options.poolImages.map((e) => e.imageId);
+                    }
+                } else if ((record.category || 'image') === 'instruction' &&
+                    (options.ref1ImageId || options.ref2ImageId)) {
+                    // 旧版导出文件：ref1→四视图、ref2→卖点图。
+                    options.poolImages = [];
+                    if (options.ref1ImageId) options.poolImages.push({ imageId: Number(options.ref1ImageId), slotType: 'fourView' });
+                    if (options.ref2ImageId) options.poolImages.push({ imageId: Number(options.ref2ImageId), slotType: 'sellingPoint' });
+                }
                 await s.add(content, record.category || 'image', options);
                 imported += 1;
             } catch (err) {
@@ -2165,6 +2531,49 @@
         init();
     }
 
+    function openGalleryPoolCell(target) {
+        const parts = String(target || '').split(':');
+        const type = parts[0];
+        const rawIndex = parts.length > 1 ? parts[1] : 'new';
+        if (!POOL_SLOTS.some((s) => s.type === type)) return;
+        if (!window.MagpieGalleryPicker) {
+            reportError('打开失败', '图库选择器未加载');
+            return;
+        }
+        if (!EDITOR.pool) EDITOR.pool = emptyPool();
+        const picked = [];
+        POOL_SLOTS.forEach((s) => {
+            ((EDITOR.pool && EDITOR.pool[s.type]) || []).forEach((c) => {
+                if (c && Number(c.imageId) > 0) picked.push(Number(c.imageId));
+            });
+        });
+        const slotDef = POOL_SLOTS.find((s) => s.type === type);
+        window.MagpieGalleryPicker.open({
+            title: '从图库选取' + (slotDef ? slotDef.label : type),
+            multiple: false,
+            pickedIds: [...new Set(picked)],
+            onPick: (items) => {
+                const image = items && items[0];
+                if (!image) return;
+                const cell = {
+                    src: image.url || ('/api/thumb/' + image.id + '?w=400'),
+                    imageId: Number(image.id),
+                    dirty: false, gallery: true,
+                    uid: 'p' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+                };
+                if (rawIndex === 'new' || type === 'fourView') {
+                    if (type === 'fourView') EDITOR.pool[type] = [cell];
+                    else EDITOR.pool[type].push(cell);
+                } else {
+                    const idx = Number(rawIndex);
+                    if (idx >= 0 && idx < EDITOR.pool[type].length) EDITOR.pool[type][idx] = cell;
+                    else EDITOR.pool[type].push(cell);
+                }
+                refreshUploadSlots();
+            },
+        });
+    }
+
     window.MagpiePromptPresets = {
         openEditor: openEditor,
         closeEditor: closeEditor,
@@ -2176,6 +2585,8 @@
         importPrompts: importPrompts,
         // 把一张卡填进输入栏：文案 + 参考图。测试也用它。
         applyToComposer: applyToComposer,
+        openGalleryPoolCell: openGalleryPoolCell,
+        poolImagesFromItem: poolImagesFromItem,
         // 图库选取按钮用 inline handler —— 槽位会反复重画，这种方式
         // 不会因为事件监听绑在旧节点上而失效。
         openGallerySlot: function (slot) {

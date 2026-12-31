@@ -191,12 +191,17 @@ def run_turn(db, bus, session_id, turn_id, message_id, messages,
             malformed = False
 
             def _on_event(event_type, data, **envelope):
+                # delta 必须带 turnId/messageId 信封：前端靠它把增量归到
+                # 正确的轮次，而不是猜 activeTurn（远程轮次会归错位）。
+                env = dict(envelope)
+                env.setdefault("turnId", turn_id)
+                env.setdefault("messageId", message_id)
                 if event_type == events.REASONING_DELTA:
                     delta = data.get("delta") or ""
                     round_reasoning.append(delta)
-                    emit(events.REASONING_DELTA, data, **envelope)
+                    emit(events.REASONING_DELTA, data, **env)
                 elif event_type == events.MESSAGE_DELTA:
-                    emit(events.MESSAGE_DELTA, data, **envelope)
+                    emit(events.MESSAGE_DELTA, data, **env)
 
             # 有限重试（移植自 99AI provider-retry-policy.ts）：
             # 只对「上游明确拒绝」的限流/瞬时故障重试，最多 2 次。

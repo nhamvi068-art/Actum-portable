@@ -771,54 +771,8 @@ window.MagpieBatchCanvasParts.push(
           '</div>';
     }
 
-    /** 思考耗时文案 —— 运行中走实时秒表，结束后冻结在总耗时。 */
-    function skillElapsedText() {
-        if (!State.skillStartedAt && !State.skillElapsedMs) return '';
-        const ms = State.skillBusy
-            ? Math.max(0, Date.now() - State.skillStartedAt)
-            : State.skillElapsedMs;
-        return Math.floor(ms / 1000) + 's';
-    }
-
-    /** 思考过程折叠面板 —— 流式过程中显示思考与正文预览。 */
-    function renderSkillStream() {
-        if (!State.skillBusy) return '';
-        const thinking = State.skillThinking || '';
-        const preview = State.skillPreview || '';
-        const elapsed = skillElapsedText();
-        return '<div class="bc-skill-stream' +
-            (State.skillBusy ? ' is-live' : '') + '" id="bcSkillStream">' +
-          '<button type="button" class="bc-skill-stream__head" id="bcSkillThinkingHead">' +
-            '<span class="bc-skill-stream__dot' +
-              (State.skillBusy ? ' is-running' : '') + '"></span>' +
-            '<span class="bc-skill-stream__label">' +
-              (State.skillBusy
-                ? (thinking ? '思考中…' : '等待模型响应…')
-                : (thinking ? '已思考' : '生成过程')) +
-            '</span>' +
-            (elapsed
-              ? '<span class="bc-skill-stream__elapsed">' + elapsed + '</span>'
-              : '') +
-            '<span class="bc-skill-stream__arrow">' +
-              (State.skillThinkingOpen ? '▾' : '▸') + '</span>' +
-          '</button>' +
-          (State.skillThinkingOpen
-            ? '<div class="bc-skill-stream__body">' +
-                (thinking
-                  ? '<div class="bc-skill-stream__thinking">' +
-                      esc(thinking) + '</div>'
-                  : '') +
-                (preview
-                  ? '<div class="bc-skill-stream__preview">' +
-                      esc(preview) + '</div>'
-                  : '') +
-              '</div>'
-            : '') +
-        '</div>';
-    }
-
-    /** 历史对话下拉菜单 —— 从头部图标按钮锚定展开（与图库助手同款，
-     *  不是把对话流往下推的面板）。删除沿用助手的就地两步确认。 */
+    /** 历史对话下拉菜单 —— 从头部图标按钮锚定展开（与图库助手同款）。
+     *  删除沿用助手的就地两步确认。 */
     function renderSkillHistory() {
         if (!State.skillHistoryOpen || State.skillBusy) return '';
         const list = State.skillSessions || [];
@@ -865,7 +819,7 @@ window.MagpieBatchCanvasParts.push(
                           'stroke="currentColor" stroke-width="1.9" ' +
                           'stroke-linecap="round" stroke-linejoin="round" ' +
                           'aria-hidden="true">' +
-                          '<path d="M3 6h18"/>' +
+                          '<path d="M3 6v14"/>' +
                           '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>' +
                           '<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>' +
                           '<path d="M10 11v6"/><path d="M14 11v6"/>' +
@@ -882,58 +836,6 @@ window.MagpieBatchCanvasParts.push(
             '</div>' +
             '<div class="chat-history-list">' + body + '</div>' +
           '</div>';
-    }
-
-    /**
-     * 画布文本生成的对话流：历史气泡 + 本轮进行中的思考 / 正文 / 错误。
-     *
-     * 和图库助手共用同一条 ``chat_sessions`` 会话，所以这里呈现的就是
-     * 助手历史里那条「画布 · xxx」对话；刷新页面、切走再切回来都在。
-     */
-    function renderSkillThread() {
-        const messages = State.skillMessages || [];
-        const bubbles = messages.map((msg) => {
-            if (msg.role === 'system') {
-                return '<div class="bc-chat-bubble bc-chat-bubble--system">' +
-                    esc(msg.text || '') + '</div>';
-            }
-            if (msg.role === 'user') {
-                return '<div class="bc-chat-bubble bc-chat-bubble--user">' +
-                    '<div class="bc-chat-bubble__role">我</div>' +
-                    '<div class="bc-chat-bubble__text">' +
-                      esc(msg.text || '') + '</div>' +
-                  '</div>';
-            }
-            const status = msg.status || 'done';
-            const isError = status === 'error' || !!msg.error;
-            const busy = status === 'generating' || status === 'running';
-            const thinking = msg.reasoning || '';
-            const text = msg.text || '';
-            return '<div class="bc-chat-bubble bc-chat-bubble--assistant' +
-                  (isError ? ' is-error' : '') + (busy ? ' is-live' : '') + '">' +
-                '<div class="bc-chat-bubble__role">画布助手' +
-                  (busy ? ' · 生成中…' : '') + '</div>' +
-                (thinking
-                  ? '<details class="bc-chat-bubble__thinking">' +
-                      '<summary>思考过程</summary>' +
-                      '<div>' + esc(thinking) + '</div>' +
-                    '</details>'
-                  : '') +
-                (isError
-                  ? '<div class="bc-chat-bubble__error">' +
-                      esc(msg.error || '生成失败') + '</div>'
-                  : (text
-                    ? '<div class="bc-chat-bubble__text">' + esc(text) + '</div>'
-                    : (busy
-                      ? '<div class="bc-chat-bubble__text">等待模型响应…</div>'
-                      : ''))) +
-              '</div>';
-        }).join('');
-        return '<div class="bc-chat-thread' +
-            (messages.length ? '' : ' is-empty') + '" id="bcSkillThread">' +
-            (bubbles || '<div class="bc-chat-thread__empty">' +
-              '写下要求，生成提示词并裂变成卡片；之后可以继续追问修改。</div>') +
-            '</div>' + renderSkillStream();
     }
 
     function renderPromptPanel() {
@@ -1087,17 +989,16 @@ window.MagpieBatchCanvasParts.push(
               // （``MagpiePromptManager``）—— 全局提示词是最需要复用
               // 旧提示词的地方，用户多半已经在别处写过一遍。
               (isSkill
-                // 文本生成页：对话流 + 输入栏（会话操作已上移到面板头那一行，
-                // 文本模型贴在脚注的「生成并裂变」前面 —— 不再单独有一条对话头）。
+                // 文本生成页：只留需求输入栏（对话内容在右侧图库助手展示；
+                // 会话操作在面板头那一行，文本模型贴在脚注的「生成并裂变」前面）。
                 ? '<div class="bc-skill-chat">' +
-                    renderSkillThread() +
                     '<div class="bc-skill-composer">' +
                       renderSkillComposerRefs() +
                       '<textarea class="bc-skill-composer__input" ' +
                         'id="bcSkillInput" rows="2" ' +
                         (State.skillBusy ? ' disabled' : '') +
                         ' placeholder="' +
-                          (State.skillMessages.length
+                          (State.skillHasTurns
                             ? '继续追问，例如：第二张把背景换成暖色调…'
                             : '写下这次生成的要求，例如：保持白色背景，[图1] 的产品不变…') +
                         '">' + esc(State.skillInput || '') + '</textarea>' +
@@ -1147,7 +1048,7 @@ window.MagpieBatchCanvasParts.push(
                             ? '发送并裂变成画布卡片'
                             : '填写上方文字需求，或从「我的指令」挑一条再发送') + '">' +
                           (State.skillBusy ? '生成中…'
-                            : (State.skillMessages.length ? '发送' : '生成并裂变')) +
+                            : (State.skillHasTurns ? '发送' : '生成并裂变')) +
                         '</button>' +
                       '</div>' +
                     '</div>' +
@@ -1554,9 +1455,15 @@ window.MagpieBatchCanvasParts.push(
                 : '→ 未配对';
         };
 
+        // 列宽权重 —— 图多的槽位自动拉长。四视图恒 1 份；其余槽位按
+        // 「已落图 + 空槽 + 末尾添加格」计份，至少留 1 份避免空列被压没。
+        const slotWeight = (type) =>
+            Math.max(1, byType(type).length + poolEmptySlotKeys(type).length + 1);
+
         // 第 1 行：四视图（单张必填，直接绑定 mainImageId）。
         const fourViewRow =
-            '<div class="bc-slot-row bc-slot-row--fourView">' +
+            '<div class="bc-slot-row bc-slot-row--fourView" ' +
+              'style="flex-grow:1;flex-basis:0">' +
               '<div class="bc-slot-row__head">' +
                 '<span class="bc-slot-row__step bc-slot-row__step--fourView">1. 四视图</span>' +
                 '<span class="bc-slot-row__req">必填</span>' +
@@ -1569,10 +1476,11 @@ window.MagpieBatchCanvasParts.push(
                         '<span class="bc-slot-cell__badge bc-slot-cell__badge--fourView">四视图</span>' +
                         '<span class="bc-slot-cell__target">' + pairedText(mainId) + '</span>' +
                       '</div>' +
-                      '<div class="bc-slot-cell__img-wrap" data-preview-ref="' + mainId +
+                      '<div class="bc-slot-cell__img-wrap"' +
+                          ' data-preview-ref="' + mainId +
                           '" title="查看大图">' +
                         '<img class="bc-ref-img" src="/api/thumb/' + mainId +
-                          '?w=160" alt="" loading="lazy" decoding="async">' +
+                          '?w=240" alt="" loading="lazy" decoding="async">' +
                       '</div>' +
                       '<div class="bc-slot-cell__actions">' +
                         '<button class="bc-btn bc-btn--mini" data-upload-main="1" ' +
@@ -1625,10 +1533,11 @@ window.MagpieBatchCanvasParts.push(
                     '<button class="bc-ref-del" data-del-ref="' + ref.id +
                       '" title="移除">✕</button>' +
                   '</div>' +
-                  '<div class="bc-slot-cell__img-wrap" data-preview-ref="' + ref.id +
+                  '<div class="bc-slot-cell__img-wrap"' +
+                      ' data-preview-ref="' + ref.id +
                       '" title="查看大图">' +
                     '<img class="bc-ref-img" src="/api/thumb/' + ref.id +
-                      '?w=160" alt="" loading="lazy" decoding="async">' +
+                      '?w=240" alt="" loading="lazy" decoding="async">' +
                     '<span class="bc-ref-check">' + (picked ? '✓' : '') + '</span>' +
                   '</div>' +
                       '<div class="bc-slot-cell__actions">' +
@@ -1641,8 +1550,12 @@ window.MagpieBatchCanvasParts.push(
                       '</div>' +
                       '<span class="bc-slot-cell__alt" title="' + esc(ref.label || '') +
                         '">' + esc(ref.code || '') + '</span>' +
-                      '<button class="bc-slot-cell__set-main" data-set-main="' + ref.id +
-                        '" title="设为四视图（@图1）">设为图1</button>' +
+                      // 调性图 / 卖点图是氛围与卖点素材，本身不当四视图，
+                      // 不提供「设为图1」；人物图与旧兼容行仍保留该入口。
+                      ((type === 'mood' || type === 'sellingPoint')
+                        ? ''
+                        : '<button class="bc-slot-cell__set-main" data-set-main="' + ref.id +
+                            '" title="设为四视图（@图1）">设为图1</button>') +
                     '</div>';
                   }).join('');
 
@@ -1665,7 +1578,8 @@ window.MagpieBatchCanvasParts.push(
                 '</div>'
             ).join('');
 
-            return '<div class="bc-slot-row bc-slot-row--' + type + '">' +
+            return '<div class="bc-slot-row bc-slot-row--' + type + '" ' +
+                'style="flex-grow:' + slotWeight(type) + ';flex-basis:0">' +
               '<div class="bc-slot-row__head">' +
                 '<span class="bc-slot-row__step bc-slot-row__step--' + type + '">' +
                   cfg.step + '</span>' +
@@ -1724,10 +1638,11 @@ window.MagpieBatchCanvasParts.push(
                         '<button class="bc-ref-del" data-del-ref="' + ref.id +
                           '" title="移除">✕</button>' +
                       '</div>' +
-                      '<div class="bc-slot-cell__img-wrap" data-preview-ref="' + ref.id +
+                      '<div class="bc-slot-cell__img-wrap"' +
+                        ' data-preview-ref="' + ref.id +
                         '" title="查看大图">' +
                         '<img class="bc-ref-img" src="/api/thumb/' + ref.id +
-                          '?w=160" alt="" loading="lazy" decoding="async">' +
+                          '?w=240" alt="" loading="lazy" decoding="async">' +
                         '<span class="bc-ref-check">' + (picked ? '✓' : '') + '</span>' +
                       '</div>' +
                       '<div class="bc-slot-cell__actions">' +

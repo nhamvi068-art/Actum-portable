@@ -125,6 +125,8 @@
         },
         // 整池落库 —— 助手侧改动引用后走这一条。
         savePool: savePool,
+        // 指令整套替换 —— 文本进需求栏、四模块图进参考图池（助手/自检可用）。
+        applyInstructionToCanvas: applyInstructionToCanvas,
         loadPool: loadPool,
         // 把一张卡上的主图 / 参考图**摘掉** —— 卡片配对浮层上的
         // 「✕」按钮走的就是它。

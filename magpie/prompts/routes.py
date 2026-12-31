@@ -133,6 +133,16 @@ def _own_images(body):
     return clean
 
 
+def _pool_images(body):
+    """读出指令四模块池图；没传是 None（保持原样），传了就归一化。
+
+    非法 slotType / 非整数 id 直接丢弃，避免脏数据进库。
+    """
+    if not isinstance(body, dict) or "poolImages" not in body:
+        return None
+    return store._loads_pool_images(body.get("poolImages"))
+
+
 def _slot_name(field_name):
     """上传字段的名字 → 槽位的名字。
 
@@ -141,6 +151,9 @@ def _slot_name(field_name):
     """
     name = str(field_name or "")
     if name in _SLOTS:
+        return name
+    # 指令四模块池图：前端按 pool_<slotType>_<序号> 命名，名字原样带回对号入座。
+    if re.fullmatch(r"pool_(fourView|person|mood|sellingPoint)_\d+", name):
         return name
     # ``file0`` / ``file1`` … 是老版本的写法，按顺序对回去。
     match = re.fullmatch(r"file(\d+)", name)
@@ -282,6 +295,7 @@ def register_prompt_routes(app):
             _own_images(body),
             # 工作区的「新建提示词」是显式新增；标题/文案撞车时也要建新卡。
             force_create=bool(body.get("createOnly")),
+            pool_images=_pool_images(body),
         )
         if not record:
             raise HTTPException(status_code=400, detail="提示词内容不能为空")
@@ -303,6 +317,9 @@ def register_prompt_routes(app):
             value = body.get(name)
             return store.CLEAR if value is None else value
 
+        pool = None
+        if "poolImages" in body:
+            pool = store.CLEAR if body.get("poolImages") is None else _pool_images(body)
         record = store.update_prompt(
             _db(), prompt_id,
             body.get("content"),
@@ -314,6 +331,7 @@ def register_prompt_routes(app):
             field("ref2ImageId"),
             field("genImageId"),
             _own_images(body),
+            pool_images=pool,
         )
         if not record:
             raise HTTPException(status_code=404, detail="提示词不存在")

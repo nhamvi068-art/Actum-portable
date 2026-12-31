@@ -89,6 +89,37 @@
         stopped: '已停止生成。',
     };
 
+    // 画布裂变回复的结构化解析：模型最终回答是 {"cards":[...]} JSON，
+    // 这是给落卡用的机器格式，不能当正文直接渲染（满屏引号大括号）。
+    // 解析成功就渲染成卡片清单；流式中途的半截 JSON 也识别出来先藏起。
+    function parseCardEntries(text) {
+        if (!text) return null;
+        let raw = String(text).trim();
+        if (raw.startsWith('```')) {
+            raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+        }
+        if (!raw.startsWith('{') && !raw.startsWith('[')) return null;
+        let obj;
+        try { obj = JSON.parse(raw); } catch (err) { return null; }
+        const arr = Array.isArray(obj) ? obj : obj && obj.cards;
+        if (!Array.isArray(arr) || !arr.length) return null;
+        const entries = arr.filter((e) => e && (e.prompt || e.title)).map((e) => {
+            const prompt = String(e.prompt || '');
+            return {
+                title: String(e.title || ''),
+                prompt: prompt,
+                preview: prompt.length > 180 ? prompt.slice(0, 180) + '…' : prompt,
+                refCode: String(e.refCode || e.ref || e.code || ''),
+            };
+        });
+        return entries.length ? entries : null;
+    }
+    function looksLikeCardJson(text) {
+        if (!text) return false;
+        const raw = String(text).trim().replace(/^```(?:json)?\s*/i, '');
+        return (raw.startsWith('{') || raw.startsWith('[')) && raw.includes('"cards"');
+    }
+
     // ---- 单个工具条目 ----
     // Reference: 99AI ``UnifiedSidePanel/ToolExecutionDetail.vue``.
     const ToolCall = {
@@ -306,7 +337,7 @@
         template: `
             <div class="chat-activity-panel">
                 <div class="chat-thinking" v-if="turn.reasoning && turn.reasoning.trim()">
-                    <div class="chat-thinking-head" @click="thinkingOpen = !thinkingOpen">
+                    <div class="chat-thinking-head" @click="toggleThinking">
                         <span class="chat-tool-dot is-thinking"></span>
                         <span class="chat-tool-name">思考过程</span>
                         <span class="chat-tool-caret" :class="{ 'is-open': thinkingOpen }"></span>
@@ -320,9 +351,22 @@
                           @batch-action="$emit('batch-action', $event)" />
             </div>
         `,
-        setup() {
-            const thinkingOpen = ref(false);
-            return { thinkingOpen };
+        setup(props) {
+            // 进行中的轮次默认展开思考区：模型一开始思考就该看得见
+            // 实时 reasoning，而不是等回复完才发现能展开。用户手动
+            // 点过一次之后就不再自动展开/收起。
+            let userToggled = false;
+            const thinkingOpen = ref(props.turn.status === 'running');
+            watch(() => props.turn.status, (status) => {
+                if (status === 'running' && !userToggled) {
+                    thinkingOpen.value = true;
+                }
+            });
+            function toggleThinking() {
+                userToggled = true;
+                thinkingOpen.value = !thinkingOpen.value;
+            }
+            return { thinkingOpen, toggleThinking };
         },
     };
 
@@ -347,7 +391,25 @@
                               @fill-composer="$emit('fill-composer', $event)"
                               @batch-action="$emit('batch-action', $event)" />
 
-                <div class="chat-bubble" v-if="turn.text" v-html="html"></div>
+                <div class="chat-bubble" v-if="turn.text && !cardEntries && !(turn.status === 'running' && looksLikeJson)" v-html="html"></div>
+
+                <div class="chat-cards" v-if="cardEntries">
+                    <div class="chat-cards-head">
+                        <span class="chat-cards-title">已拆分为 {{ cardEntries.length }} 张卡片</span>
+                        <span class="chat-cards-hint">已落到批量画布，点卡片可查看完整提示词</span>
+                    </div>
+                    <div class="chat-card-item" v-for="(entry, idx) in cardEntries" :key="idx">
+                        <div class="chat-card-item__head">
+                            <span class="chat-card-item__no">{{ idx + 1 }}</span>
+                            <span class="chat-card-item__title" :title="entry.title || ('卡片 ' + (idx + 1))">{{ entry.title || ('卡片 ' + (idx + 1)) }}</span>
+                            <span class="chat-card-item__ref" v-if="entry.refCode">{{ entry.refCode }}</span>
+                        </div>
+                        <div class="chat-card-item__prompt">{{ entry.preview }}</div>
+                    </div>
+                </div>
+                <div class="chat-cards-pending" v-else-if="turn.text && turn.status === 'running' && looksLikeJson">
+                    正在生成卡片…
+                </div>
 
                 <MediaOutput :assets="turn.assets || []" @preview="$emit('preview', $event)" />
 
@@ -481,8 +543,14 @@
             };
         },
         computed: {
+            cardEntries() {
+                return parseCardEntries(this.turn.text || '');
+            },
+            looksLikeJson() {
+                return looksLikeCardJson(this.turn.text || '');
+            },
             html() {
-                return UI.renderMarkdown(this.turn.text || '');
+                return this.cardEntries ? '' : UI.renderMarkdown(this.turn.text || '');
             },
             // 这一轮里最后一个「填进输入栏」的指令。
             //

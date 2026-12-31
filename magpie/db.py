@@ -905,6 +905,10 @@ CREATE TABLE IF NOT EXISTS prompts (
     --
     -- 助手建的卡片尤其要分清：它挂上去的常常是用户项目里已有的图。
     own_images     TEXT DEFAULT '[]',
+    -- 指令的四模块池图（JSON 数组 [{imageId, slotType}]）。slotType 与批量
+    -- 画布参考图池的固定槽位一致：fourView/person/mood/sellingPoint。
+    -- 只用于 category='instruction'；图片类提示词仍用上面三个单图列。
+    pool_images    TEXT DEFAULT '[]',
     created_at     TEXT DEFAULT (datetime('now','localtime')),
     updated_at     TEXT
 );
@@ -1410,6 +1414,8 @@ class ImageDB:
             # 卡片自己拥有的图片（JSON 数组）。删卡片时只删这些 ——
             # 用户从项目图库里挑来的参考图不该跟着卡片一起消失。
             "ALTER TABLE prompts ADD COLUMN own_images TEXT DEFAULT '[]'",
+            # 指令四模块池图（JSON [{imageId, slotType}]）。
+            "ALTER TABLE prompts ADD COLUMN pool_images TEXT DEFAULT '[]'",
         ):
             try:
                 self.conn.execute(statement)

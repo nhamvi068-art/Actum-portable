@@ -365,6 +365,12 @@ def _handle_gemini_chunk(data, text_parts, tool_acc, on_event, state=None):
                 if not isinstance(part, dict):
                     continue
                 text = part.get("text")
+                if part.get("thought"):
+                    # 思维链 part：文本只进 reasoning，不要混进正文
+                    # （之前同一段既进正文、又当 reasoning 发一次）。
+                    if text and on_event:
+                        on_event("reasoning.delta", {"delta": text})
+                    continue
                 if text:
                     text_parts.append(text)
                     if on_event:
@@ -378,10 +384,6 @@ def _handle_gemini_chunk(data, text_parts, tool_acc, on_event, state=None):
                         "arguments": function_call.get("args") or {},
                         "raw": True,
                     }
-            # Gemini 也可能把思维链放在 thought 标记里
-            if candidate.get("thought") and candidate.get("text"):
-                if on_event:
-                    on_event("reasoning.delta", {"delta": candidate["text"]})
             if state is not None and candidate.get("finishReason"):
                 state["finish_reason"] = str(candidate["finishReason"]).lower()
 
@@ -394,7 +396,7 @@ def stream_gemini(provider, model, messages, tools=None, on_event=None):
     _require_httpx()
     base_url = (provider.get("baseUrl") or "").strip().rstrip("/")
     url = f"{base_url}/models/{model}:streamGenerateContent?alt=sse"
-    headers, query_extra = _auth_and_url(provider, "")
+    _, headers, query_extra = _auth_and_url(provider, "")
     api_key = (provider.get("apiKey") or "").strip()
     if api_key:
         headers["x-goog-api-key"] = api_key

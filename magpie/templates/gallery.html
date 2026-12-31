@@ -13,6 +13,9 @@
 <!-- The blur brush that lives in the picture preview's sidebar. It
      styles the tool group and the canvas overlay on top of the image. -->
 <link rel="stylesheet" href="/static/blur-tool.css?v={{ASSET_VERSION}}">
+<!-- img-comparison-slider (sneas, MIT): before/after slider for the
+     lightbox compare mode; vendored locally, no CDN at runtime. -->
+<link rel="stylesheet" href="/static/img-comparison-slider.css?v={{ASSET_VERSION}}">
 <link rel="stylesheet" href="/static/cropper.min.css?v={{ASSET_VERSION}}">
 <link rel="stylesheet" href="/static/crop-tool.css?v={{ASSET_VERSION}}">
 <!-- The batch generation canvas (批量生图画布). -->
@@ -541,6 +544,11 @@
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
                     <span>图层</span>
                 </button>
+                <button type="button" class="lb-action-pill" id="lb-enter-compare"
+                        title="与底图左右对比" aria-label="与底图对比">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></svg>
+                    <span>对比</span>
+                </button>
             </div>
 
             <!-- Flow edit-mode tool rail. Icon-only capsule on the left of the
@@ -590,6 +598,16 @@
                 <div class="lb-bottom-seg lb-tool-capsule" role="group" aria-label="图层工具">
                     <button type="button" class="lb-seg-btn lb-seg-btn--exit" id="lb-exit-layers"
                             title="退出图层模式 (Esc)" aria-label="退出图层模式">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 对比模式的左侧竖胶囊：与图层模式同一个胶囊样式，一个退出入口。 -->
+            <div class="lb-bottom-bar" id="lb-bottom-compare" hidden>
+                <div class="lb-bottom-seg lb-tool-capsule" role="group" aria-label="对比工具">
+                    <button type="button" class="lb-seg-btn lb-seg-btn--exit" id="lb-exit-compare"
+                            title="退出对比 (Esc)" aria-label="退出对比">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
@@ -942,6 +960,9 @@
 <script src="/static/cropper.min.js?v={{ASSET_VERSION}}"></script>
 <script src="/static/crop-tool.js?v={{ASSET_VERSION}}"></script>
 <script src="/static/layer-preview.js?v={{ASSET_VERSION}}"></script>
+<!-- img-comparison-slider (sneas, MIT): registers <img-comparison-slider>
+     before gallery.js builds the lightbox compare stage. Vendored locally. -->
+<script src="/static/img-comparison-slider.js?v={{ASSET_VERSION}}"></script>
 <!-- lightbox-edit.js is the Google Flow object editor: the selection
      state machine (move / resize / rotate / multi-select / marquee), the
      original-position trail and the four-tab edit dock. It must load

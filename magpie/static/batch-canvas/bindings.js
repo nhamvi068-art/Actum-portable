@@ -208,6 +208,143 @@ window.MagpieBatchCanvasParts.push(
      * 重画，光标就没了。所以「还没套用」的标记和按钮的可用状态
      * 都**就地更新**。
      */
+    /* ── 指令整套替换：文本进需求栏 + 四模块图进参考图池 ─────────
+       「文本生成 → 我的指令」选中一条指令时**整套替换**（已确认的决策）：
+       文案覆盖需求输入栏全文，图片按四模块覆盖整个参考图池，之后在池子
+       里逐格替换即可。池子非空时先确认；替换可撤销（undoPool）。 */
+
+    function instructionPoolEntries(record) {
+        if (!record || typeof record === 'string') return [];
+        const out = [];
+        const push = (imageId, slotType) => {
+            const id = Number(imageId);
+            if (!(id > 0)) return;
+            if (['fourView', 'person', 'mood', 'sellingPoint'].indexOf(slotType) < 0) return;
+            out.push({ imageId: id, slotType: slotType });
+        };
+        if (Array.isArray(record.poolImages)) {
+            record.poolImages.forEach((e) => { if (e) push(e.imageId, e.slotType); });
+        }
+        if (!out.length) {
+            // 旧指令兼容：ref1 → 四视图、ref2 → 卖点图（生成图是结果，不入池）。
+            push(record.ref1ImageId, 'fourView');
+            push(record.ref2ImageId, 'sellingPoint');
+        }
+        return out;
+    }
+
+    function instructionPoolExists(imageId) {
+        // 图库里查不到的图片跳过。网络层失败（离线替身等）不当作缺失，
+        // 只有服务端明确回非 2xx 才算这张图不存在。
+        if (typeof fetch !== 'function') return Promise.resolve(true);
+        return fetch('/api/thumb/' + encodeURIComponent(imageId) + '?w=40')
+            .then((res) => !!(res && res.ok))
+            .catch(() => true);
+    }
+
+    function poolIsNonEmpty() {
+        return !!(mainImageId() || (poolRefs() && poolRefs().length));
+    }
+
+    async function applyInstructionToCanvas(record, host) {
+        const content = typeof record === 'string'
+            ? record : String((record && record.content) || '');
+        if (!content.trim() && !instructionPoolEntries(record).length) return false;
+
+        if (poolIsNonEmpty()) {
+            const dialog = window.MagpieDialog;
+            let confirmed = true;
+            if (dialog && typeof dialog.confirm === 'function') {
+                confirmed = await dialog.confirm('将替换当前参考图池，继续？', {
+                    body: '选中指令后，文本将覆盖需求输入栏，' +
+                        '四模块图片将覆盖整个参考图池。替换可以撤销。',
+                    okText: '替换参考图池',
+                    cancelText: '取消',
+                });
+            }
+            if (!confirmed) {
+                toast('已取消替换参考图池');
+                return false;
+            }
+        }
+
+        // 快照当前池子 —— 整池替换后悔药，与池子删图同一套反馈。
+        const previousMain = State.pool ? State.pool.mainImageId : null;
+        const previousMainWidth = State.pool ? State.pool.mainImageWidth : null;
+        const previousMainHeight = State.pool ? State.pool.mainImageHeight : null;
+        const previousRefs = poolRefs().slice();
+        const previousEmptySlots = State.poolEmptySlots
+            ? JSON.parse(JSON.stringify(State.poolEmptySlots)) : null;
+
+        const entries = instructionPoolEntries(record);
+        const live = [];
+        let skipped = 0;
+        for (const entry of entries) {
+            // eslint-disable-next-line no-await-in-loop
+            const exists = await instructionPoolExists(entry.imageId);
+            if (exists) live.push(entry);
+            else skipped += 1;
+        }
+
+        resetPoolEmptySlots();
+        if (!State.pool) State.pool = { mainImageId: null, refs: [] };
+        State.pool.mainImageId = null;
+        State.pool.mainImageWidth = null;
+        State.pool.mainImageHeight = null;
+        State.pool.refs = [];
+        let fourViewDone = false;
+        live.forEach((entry) => {
+            if (entry.slotType === 'fourView') {
+                if (fourViewDone) return;
+                fourViewDone = true;
+                State.pool.mainImageId = entry.imageId;
+                return;
+            }
+            State.pool.refs.push(makePoolRef(entry.imageId, entry.slotType,
+                poolSlotCategory(entry.slotType)));
+        });
+        State.pool.refs.forEach((ref, i) => {
+            ref.code = 'REF_' + String(i + 1).padStart(2, '0');
+            ref.selected = true;
+        });
+
+        rememberPoolUndo('已替换参考图池（指令）', () => {
+            State.pool.mainImageId = previousMain;
+            State.pool.mainImageWidth = previousMainWidth;
+            State.pool.mainImageHeight = previousMainHeight;
+            State.pool.refs = previousRefs;
+            if (previousEmptySlots) State.poolEmptySlots = previousEmptySlots;
+            else resetPoolEmptySlots();
+            render();
+            savePool();
+        });
+
+        // 文本：整段替换需求栏 —— 写 State、同步输入框并派发 input 事件
+        // （skill-runner 的监听会顺带刷新生成按钮可用性），不用 insertAtCaret。
+        State.skillInput = content;
+        const target = host && host.querySelector
+            ? host.querySelector('#bcSkillInput') : null;
+        if (target) {
+            target.value = content;
+            try {
+                target.dispatchEvent(new Event('input', { bubbles: true }));
+            } catch (err) { /* 替身 DOM 没有 dispatchEvent 时文本已就地同步 */ }
+        }
+        const generateBtn = host && host.querySelector
+            ? host.querySelector('#bcSkillGenerate') : null;
+        if (generateBtn) {
+            generateBtn.disabled = !!State.skillBusy || !content.trim();
+        }
+
+        savePool();
+        render();
+
+        const applied = live.length;
+        toast('已应用指令：需求文本已替换，参考图池灌入 ' + applied + ' 张'
+            + (skipped ? '（跳过 ' + skipped + ' 张缺失图片）' : ''));
+        return true;
+    }
+
     function bindPromptPanels(host) {
         const area = host.querySelector('#bcPromptTextarea');
         const applyBtn = host.querySelector('#bcApplyGlobalPrompt');
@@ -279,14 +416,17 @@ window.MagpieBatchCanvasParts.push(
         // （历史/收藏切换 + 搜索 + 词条）。
         // 全局页只列图片类提示词，文本生成页只列 instruction 类指令。
         //
-        // 选中一条之后**插到光标处**，面板不关 —— 用户往往要连着
-        // 插几条。不是整段替换：用户已经写好的内容不能被抹掉。
+        // 指令：选中后**整套替换** —— 文本覆盖需求输入栏、四模块图片
+        // 覆盖整个参考图池（池子非空时先确认），面板随后关掉（apply 里先
+        // 弹确认框、成功后收起）。图片类提示词仍插到光标处、面板不关。
         host.querySelectorAll('[data-open-instruction-library]').forEach((btn) => {
             btn.addEventListener('click', () => {
-                const target = host.querySelector('#bcSkillInput');
-                openPromptLibrary(btn, (content) => {
-                    if (!target || !content) return;
-                    insertAtCaret(target, content);
+                openPromptLibrary(btn, (record) => {
+                    return applyInstructionToCanvas(record, host)
+                        .then((applied) => {
+                            if (applied) closePromptLibrary();
+                            return applied;
+                        });
                 }, { category: 'instruction', title: '指令库' });
             });
         });
@@ -294,7 +434,9 @@ window.MagpieBatchCanvasParts.push(
             btn.addEventListener('click', () => {
                 const target = promptMode() === 'skill'
                     ? host.querySelector('#bcSkillInput') : area;
-                openPromptLibrary(btn, (content) => {
+                openPromptLibrary(btn, (picked) => {
+                    const content = typeof picked === 'string'
+                        ? picked : String((picked && picked.content) || '');
                     if (!target || !content) return;
                     insertAtCaret(target, content);
                 });

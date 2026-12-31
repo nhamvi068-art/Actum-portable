@@ -1970,6 +1970,30 @@ function _applyLightboxDetails(img, folders, id, refreshOnly, openSeq) {
             : '拆分图层（若尚未拆分）';
         enterLayersBtn.dataset.hasLayers = hasLayers ? '1' : '0';
     }
+    /* 对比：底图可在生成信息参考图里切换，默认第一张（下标 0）；只保存
+       有可用全图地址的参考图，无参考图（导入图 / 纯文生图）时按钮置灰。
+       下标只在本次灯箱会话内有效：切图时复位 0，refreshOnly（同图刷新
+       详情）保留当前选择。生成图一侧仍是舞台上正在显示的那张。 */
+    const allCompareRefs = (img.generation && Array.isArray(img.generation.refs)) ? img.generation.refs : [];
+    const compareRefs = allCompareRefs.filter((ref) => generationRefFullUrl(ref));
+    window._lbCompareRefs = compareRefs;
+    if (!refreshOnly || window._lbCompareRefIndex == null) {
+        window._lbCompareRefIndex = 0;
+    }
+    if (!(window._lbCompareRefIndex >= 0 && window._lbCompareRefIndex < compareRefs.length)) {
+        window._lbCompareRefIndex = 0;
+    }
+    const compareRef = compareRefs.length ? compareRefs[window._lbCompareRefIndex] : null;
+    window._lbCompareRef = compareRef;
+    const enterCompareBtn = document.getElementById('lb-enter-compare');
+    if (enterCompareBtn) {
+        const compareOk = !!(compareRef && generationRefFullUrl(compareRef));
+        enterCompareBtn.disabled = !compareOk;
+        enterCompareBtn.classList.toggle('is-disabled', !compareOk);
+        enterCompareBtn.title = compareOk
+            ? `与底图对比：${((compareRef && compareRef.name) || '').trim() || ('参考图 ' + (window._lbCompareRefIndex + 1))}`
+            : '这张图没有底图记录（导入图或纯文生图）';
+    }
     const infoBody = document.getElementById('lb-info-body');
     if (infoBody) infoBody.innerHTML = renderLightboxInfo(img, folders, numericId);
     const railEl = document.getElementById('lb-info-rail');
@@ -1988,6 +2012,7 @@ function _applyLightboxDetails(img, folders, id, refreshOnly, openSeq) {
     window._lbCurrentId = numericId;
     window._lbCurrentLayers = hasLayers ? img.layers : null;
     exitLightboxLayers({restoreBlur: false});
+    exitLightboxCompare({restoreBlur: false});
 
     const rail = document.getElementById('lb-tool-rail');
     const railBody = document.getElementById('lb-tool-rail-body');
@@ -2597,6 +2622,9 @@ function _peShowStageImage(imageId, taskId) {
        本次预览就切到手动浏览态：撤掉进度盖层，并让后续同步不再回盖；
        只有新任务真正开始/完成时才由 _peSyncRail 解除手动态。 */
     _peHideStageLayers();
+    if (window._lbCompareOpen && typeof exitLightboxCompare === 'function') {
+        exitLightboxCompare({restoreBlur: false});
+    }
     const lbImg = document.getElementById('lb-img');
     if (lbImg) {
         /* 原图直读磁盘：直接挂 /api/file 原图，不走缩略图、不做离屏预载换图，
@@ -3199,8 +3227,10 @@ function exitLightboxLayers(options) {
     clearEditComposerLayout();
     if (before) flipPicture(before);
     if (!wasOpen && !opts.force) return;
-    const defBar = document.getElementById('lb-bottom-default');
-    if (defBar) defBar.hidden = false;
+    if (!opts.keepDefaultHidden) {
+        const defBar = document.getElementById('lb-bottom-default');
+        if (defBar) defBar.hidden = false;
+    }
     if (opts.restoreBlur !== false) {
         const id = window._lbCurrentId;
         const img = document.getElementById('lb-img');
@@ -3221,8 +3251,10 @@ function enterLightboxLayers(id, btn) {
     const layers = window._lbCurrentLayers;
     if (!lbStage) return;
     if (!layers || layers.length < 2 || !window.MagpieLayerPreview) {
+        if (window._lbCompareOpen) exitLightboxCompare({restoreBlur: false});
         return decomposeImageLayers(id, btn || document.getElementById('lb-enter-layers'));
     }
+    if (window._lbCompareOpen) exitLightboxCompare({restoreBlur: false, keepDefaultHidden: true});
     if (window.MagpieLightboxEdit && typeof window.MagpieLightboxEdit.setEditMode === 'function') {
         window.MagpieLightboxEdit.setEditMode(false);
     }
@@ -3332,6 +3364,413 @@ window.MagpieLightboxLayers = {
     isOpen: () => !!window._lbLayersOpen,
 };
 
+/* ── Bottom-image compare (底图 vs 生成图左右滑杆) ────────────────────────
+   Vendored <img-comparison-slider> (sneas, MIT) mounted over the stage:
+   slot=first is the bottom image (selected from generation.refs), slot=second is the
+   picture currently on the stage. Mirrors the layer workbench's enter/exit
+   so Esc, arrow keys, picture switches and close all unwind it cleanly. */
+
+function _lbCompareRefsList() {
+    if (Array.isArray(window._lbCompareRefs) && window._lbCompareRefs.length) {
+        return window._lbCompareRefs;
+    }
+    return window._lbCompareRef ? [window._lbCompareRef] : [];
+}
+
+function _lbCompareCleanName(raw) {
+    let name = String(raw || '').trim();
+    if (!name) return '';
+    /* 参考图名字偶尔存的是百分号编码过的文件名，直接显示会像乱码。 */
+    try { name = decodeURIComponent(name); } catch (_e) { /* 不是编码串就原样用 */ }
+    return name.replace(/\s+/g, ' ');
+}
+
+function _lbCompareBaseName(index) {
+    const refs = _lbCompareRefsList();
+    const ref = refs[index];
+    const name = ref ? _lbCompareCleanName(ref.name) : '';
+    return name || ('参考图 ' + (index + 1));
+}
+
+function _lbCompareBaseLabelText() {
+    /* 标签只放短计数（底图 2/3）：完整文件名常带编码/长路径，塞进左上角
+       小标签必然显得像乱码，可读性也差 —— 全名放在 title/aria 里。 */
+    const index = Number(window._lbCompareRefIndex || 0);
+    const total = _lbCompareRefsList().length;
+    return total > 1 ? ('底图 ' + (index + 1) + '/' + total) : '底图';
+}
+
+/* 切换底图先用服务端缩略图（w=1200，WebP 远小于原图）秒换，原图随后
+   在后台预载完成后无缝升级 —— 原图动辄数 MB，逐张等它加载完才换会
+   显得极慢。file/url 类参考没有缩略接口，直接用全图地址。 */
+function _lbCompareFastUrl(ref) {
+    const kind = ref && ref.kind;
+    const value = String((ref && ref.value) || '');
+    if (kind === 'id' && value) {
+        return '/api/thumb/' + encodeURIComponent(value) + '?w=1200';
+    }
+    return generationRefFullUrl(ref);
+}
+
+function _lbComparePreloadRefs() {
+    _lbCompareRefsList().forEach((ref) => {
+        const url = _lbCompareFastUrl(ref);
+        if (!url) return;
+        const im = new Image();
+        im.decoding = 'async';
+        im.src = url;
+    });
+}
+
+function _lbCompareBaseButton() {
+    const stage = document.getElementById('lb-stage');
+    return stage ? stage.querySelector('button.lb-compare-label--before') : null;
+}
+
+function _lbCompareSyncBaseLabel() {
+    const btn = _lbCompareBaseButton();
+    if (!btn) return;
+    const index = Number(window._lbCompareRefIndex || 0);
+    const name = _lbCompareBaseName(index);
+    btn.textContent = _lbCompareBaseLabelText();
+    btn.title = '更换底图：' + name;
+    btn.setAttribute('aria-label', '更换底图，当前底图 ' + name);
+    btn.setAttribute('aria-expanded', window._lbComparePickerOpen ? 'true' : 'false');
+}
+
+function _lbCompareClosePicker(options) {
+    const opts = options || {};
+    if (window._lbComparePickerOutsideHandler) {
+        document.removeEventListener('pointerdown', window._lbComparePickerOutsideHandler, true);
+        window._lbComparePickerOutsideHandler = null;
+    }
+    document.querySelectorAll('.lb-compare-picker').forEach(el => el.remove());
+    window._lbComparePickerOpen = false;
+    _lbCompareSyncBaseLabel();
+    if (opts.keepFocus !== false) {
+        const btn = _lbCompareBaseButton();
+        if (btn) btn.focus({preventScroll: true});
+    }
+}
+
+function _lbCompareTogglePicker() {
+    if (window._lbComparePickerOpen) {
+        _lbCompareClosePicker();
+        return;
+    }
+    _lbCompareOpenPicker();
+}
+
+function _lbCompareOpenPicker() {
+    const lbStage = document.getElementById('lb-stage');
+    const refs = _lbCompareRefsList();
+    if (!lbStage || !window._lbCompareOpen || refs.length <= 1) return;
+    _lbCompareClosePicker({keepFocus: false});
+    const currentIndex = Number(window._lbCompareRefIndex || 0);
+    const picker = document.createElement('div');
+    picker.className = 'lb-compare-picker';
+    picker.setAttribute('role', 'dialog');
+    picker.setAttribute('aria-label', '选择底图');
+    picker.innerHTML = refs.map((ref, index) => {
+        const url = generationRefUrl(ref);
+        const name = _lbCompareBaseName(index);
+        const dims = ref && ref.width && ref.height ? (ref.width + '×' + ref.height) : '';
+        const thumb = url
+            ? `<img src="${escapeAttr(url)}" alt="" loading="lazy" draggable="false">`
+            : `<span class="lb-compare-picker__missing">无图</span>`;
+        return `<button type="button" class="lb-compare-picker__item${index === currentIndex ? ' is-current' : ''}" data-compare-base-index="${index}" title="${escapeAttr(name)}" aria-label="${escapeAttr(name)}">${thumb}<span class="lb-compare-picker__name">${escapeHtml(name)}</span>${dims ? `<span class="lb-compare-picker__meta">${escapeHtml(dims)}</span>` : ''}</button>`;
+    }).join('');
+    picker.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-compare-base-index]');
+        if (!item) return;
+        event.stopPropagation();
+        _lbCompareSetBase(Number(item.getAttribute('data-compare-base-index')));
+    });
+    lbStage.appendChild(picker);
+    window._lbComparePickerOpen = true;
+    _lbCompareSyncBaseLabel();
+    window._lbComparePickerOutsideHandler = (event) => {
+        const target = event.target;
+        if (target && (picker.contains(target) || (btnContainsCompareBase(target)))) return;
+        _lbCompareClosePicker({keepFocus: false});
+    };
+    document.addEventListener('pointerdown', window._lbComparePickerOutsideHandler, true);
+    const firstItem = picker.querySelector('[data-compare-base-index]');
+    if (firstItem) firstItem.focus({preventScroll: true});
+}
+
+function btnContainsCompareBase(target) {
+    const btn = _lbCompareBaseButton();
+    return !!(btn && target && btn.contains(target));
+}
+
+function _lbCompareSetBase(index) {
+    const refs = _lbCompareRefsList();
+    const nextIndex = Number(index);
+    if (!Number.isInteger(nextIndex) || nextIndex < 0 || nextIndex >= refs.length) return false;
+    const ref = refs[nextIndex];
+    const fastUrl = _lbCompareFastUrl(ref);
+    const fullUrl = generationRefFullUrl(ref);
+    if (!fastUrl && !fullUrl) {
+        showToast('底图加载失败');
+        return false;
+    }
+    if (nextIndex === Number(window._lbCompareRefIndex || 0)) {
+        _lbCompareClosePicker({keepFocus: false});
+        const slider = _lbCompareSlider();
+        if (slider) slider.focus({preventScroll: true});
+        return true;
+    }
+    const seq = ++_lbCompareSetSeqCounter;
+    window._lbCompareRefIndex = nextIndex;
+    window._lbCompareRef = ref;
+    _lbCompareClosePicker({keepFocus: false});
+    _lbCompareSyncBaseLabel();
+    const slider = _lbCompareSlider();
+    const first = slider ? slider.querySelector('img[slot="first"]') : null;
+    if (first) {
+        first.alt = _lbCompareBaseName(nextIndex);
+        /* 先换缩略图即时显示，加载失败时再回退原图地址重试一次。 */
+        const prevOnerror = first.onerror;
+        first.onerror = () => {
+            first.onerror = prevOnerror;
+            if (seq === _lbCompareSetSeqCounter && fullUrl && first.src !== fullUrl) {
+                first.src = fullUrl;
+            } else {
+                showToast('底图加载失败');
+            }
+        };
+        first.src = fastUrl || fullUrl;
+    }
+    /* 后台预载原图并无缝升级（同为 first 的 src 重新指派）；用户连点
+       多张时 seq 保证只有最后一次生效，过时结果直接丢弃。 */
+    if (fullUrl && fullUrl !== fastUrl) {
+        const preloader = new Image();
+        preloader.onload = () => {
+            if (seq !== _lbCompareSetSeqCounter || !window._lbCompareOpen) return;
+            const s2 = _lbCompareSlider();
+            const f2 = s2 ? s2.querySelector('img[slot="first"]') : null;
+            if (f2 && f2.src !== fullUrl) {
+                const prev = f2.onerror;
+                f2.onerror = () => { f2.onerror = prev; };
+                f2.src = fullUrl;
+            }
+        };
+        preloader.onerror = () => { /* 缩略图已显示，原图升级失败不打扰 */ };
+        preloader.src = fullUrl;
+    }
+    _lbCompareSizeSlider();
+    if (slider) slider.focus({preventScroll: true});
+    return true;
+}
+let _lbCompareSetSeqCounter = 0;
+
+function _lbCompareSlider() {
+    const stage = document.getElementById('lb-stage');
+    return stage ? stage.querySelector('img-comparison-slider._lb-compare-slider') : null;
+}
+
+function _lbCompareSizeSlider() {
+    const slider = _lbCompareSlider();
+    const lbImg = document.getElementById('lb-img');
+    const stage = document.getElementById('lb-stage');
+    if (!slider || !lbImg) return;
+    const rect = lbImg.getBoundingClientRect();
+    if (rect.width && rect.height) {
+        slider.style.width = rect.width + 'px';
+        slider.style.height = rect.height + 'px';
+        /* The slider is absolutely positioned over the hidden stage picture;
+           align it to the picture's box inside the (possibly larger) stage. */
+        if (stage) {
+            const srect = stage.getBoundingClientRect();
+            slider.style.left = (rect.left - srect.left) + 'px';
+            slider.style.top = (rect.top - srect.top) + 'px';
+        }
+        /* The component's "second" (generated) slot wrapper has no definite
+           height, so height:100% on that <img> would fall back to intrinsic;
+           pin both slotted images to the box explicitly. object-fit:cover
+           (gallery.css) then fills it without stretching. */
+        slider.querySelectorAll('img[slot="first"], img[slot="second"]').forEach(el => {
+            el.style.width = rect.width + 'px';
+            el.style.height = rect.height + 'px';
+        });
+    }
+}
+
+/** Exit compare mode and return to the normal preview bar. */
+function exitLightboxCompare(options) {
+    const opts = options || {};
+    const lbStage = document.getElementById('lb-stage');
+    const lightbox = document.getElementById('lightbox');
+    const wasOpen = !!window._lbCompareOpen;
+    const frame = document.getElementById('lb-frame');
+    const before = wasOpen && frame && frame.getBoundingClientRect ? frame.getBoundingClientRect() : null;
+    _lbCompareClosePicker({keepFocus: false});
+    if (lbStage) {
+        const slider = lbStage.querySelector('img-comparison-slider._lb-compare-slider');
+        if (slider) slider.remove();
+        lbStage.querySelectorAll('.lb-compare-label').forEach(el => el.remove());
+        lbStage.classList.remove('lb-compare-host');
+        if (window._lbCompareResizeHandler) {
+            window.removeEventListener('resize', window._lbCompareResizeHandler);
+            window._lbCompareResizeHandler = null;
+        }
+    }
+    /* Restore the stage picture + canvases hidden on enter. */
+    const lbImg = document.getElementById('lb-img');
+    if (lbImg) lbImg.style.visibility = '';
+    ['lb-edit-canvas', 'lb-blur-canvas'].forEach(id => {
+        const c = document.getElementById(id);
+        if (c) c.style.visibility = '';
+    });
+    window._lbCompareOpen = false;
+    const compareBar = document.getElementById('lb-bottom-compare');
+    if (compareBar) compareBar.hidden = true;
+    if (lightbox) lightbox.classList.remove('lb-compare-dock-mode');
+    /* Only show the default bar back if no other mode claimed the bottom
+       bar in the meantime (we are being exited from inside enter-layers /
+       enter-edit which hide it again right after). */
+    if (!opts.keepDefaultHidden) {
+        const defBar = document.getElementById('lb-bottom-default');
+        if (defBar && wasOpen) defBar.hidden = false;
+    }
+    if (before) flipPicture(before);
+    if (!wasOpen && !opts.force) return;
+    if (opts.restoreBlur !== false) {
+        const id = window._lbCurrentId;
+        const img = document.getElementById('lb-img');
+        if (img && id && (window.MagpieBlurTool || window.MagpieCropTool)) {
+            const cur = window._lbImgMeta || {};
+            if (window.MagpieBlurTool) MagpieBlurTool.open(id, img, cur);
+            if (window.MagpieCropTool) MagpieCropTool.open(id, img, cur);
+        }
+    }
+}
+
+/** Enter compare mode: current generated picture vs the selected reference. */
+function enterLightboxCompare() {
+    const lbStage = document.getElementById('lb-stage');
+    const lbImg = document.getElementById('lb-img');
+    const lightbox = document.getElementById('lightbox');
+    if (!lbStage || !lbImg || window._lbCompareOpen) return;
+    const compareRefs = _lbCompareRefsList();
+    if (!(window._lbCompareRefIndex >= 0 && window._lbCompareRefIndex < compareRefs.length)) {
+        window._lbCompareRefIndex = 0;
+    }
+    const ref = compareRefs.length ? compareRefs[window._lbCompareRefIndex] : (window._lbCompareRef || null);
+    window._lbCompareRef = ref;
+    const bottomUrl = ref ? generationRefFullUrl(ref) : '';
+    if (!bottomUrl) {
+        showToast('这张图没有底图记录（导入图或纯文生图）');
+        return;
+    }
+    if (!window.customElements || !customElements.get('img-comparison-slider')) {
+        showToast('对比组件未能加载');
+        return;
+    }
+    /* Mutual exclusion: leave edit / blur / layers first. keepDefaultHidden
+       because we are about to hide the default bar ourselves. */
+    if (window.MagpieLightboxEdit && typeof window.MagpieLightboxEdit.setEditMode === 'function') {
+        window.MagpieLightboxEdit.setEditMode(false);
+    }
+    if (window.MagpieLightboxEdit && typeof window.MagpieLightboxEdit.exitBlurEditMode === 'function') {
+        window.MagpieLightboxEdit.exitBlurEditMode();
+    }
+    if (window.MagpieBlurTool) MagpieBlurTool.close();
+    if (window.MagpieCropTool) MagpieCropTool.close();
+    exitLightboxLayers({restoreBlur: false, keepDefaultHidden: true});
+    const info = document.getElementById('lb-info-popover');
+    if (info) setLightboxInfoPopover(false);
+    const toolRail = document.getElementById('lb-tool-rail');
+    if (toolRail) toolRail.hidden = true;
+
+    const genUrl = lbImg.currentSrc || lbImg.src
+        || ('/api/file/' + encodeURIComponent(String(_peState.stageImageId || window._lbCurrentId || '')));
+    const rect = lbImg.getBoundingClientRect();
+
+    const slider = document.createElement('img-comparison-slider');
+    slider.className = '_lb-compare-slider';
+    slider.setAttribute('value', '50');
+    slider.setAttribute('keyboard', 'enabled');
+    slider.tabIndex = 0;
+    slider.setAttribute('aria-label', '底图与生成图对比，左右拖动滑杆');
+    const first = document.createElement('img');
+    first.slot = 'first';
+    first.alt = '底图';
+    first.draggable = false;
+    first.src = bottomUrl;
+    first.onerror = () => showToast('底图加载失败');
+    const second = document.createElement('img');
+    second.slot = 'second';
+    second.alt = '生成图';
+    second.draggable = false;
+    second.src = genUrl;
+    slider.appendChild(first);
+    slider.appendChild(second);
+    if (rect.width && rect.height) {
+        slider.style.width = rect.width + 'px';
+        slider.style.height = rect.height + 'px';
+    }
+    lbStage.appendChild(slider);
+    lbStage.classList.add('lb-compare-host');
+    lbImg.style.visibility = 'hidden';
+    ['lb-edit-canvas', 'lb-blur-canvas'].forEach(id => {
+        const c = document.getElementById(id);
+        if (c) c.style.visibility = 'hidden';
+    });
+
+    const afterLabel = document.createElement('span');
+    afterLabel.className = 'lb-compare-label lb-compare-label--after';
+    afterLabel.textContent = '生成图';
+    afterLabel.setAttribute('aria-hidden', 'true');
+    lbStage.appendChild(afterLabel);
+
+    const baseLabel = document.createElement('button');
+    baseLabel.type = 'button';
+    baseLabel.className = 'lb-compare-label lb-compare-label--before';
+    if (compareRefs.length > 1) {
+        baseLabel.classList.add('is-pickable');
+        baseLabel.setAttribute('aria-haspopup', 'dialog');
+        baseLabel.setAttribute('aria-expanded', 'false');
+        baseLabel.addEventListener('click', (event) => {
+            event.stopPropagation();
+            _lbCompareTogglePicker();
+        });
+        baseLabel.addEventListener('pointerdown', (event) => event.stopPropagation());
+    } else {
+        baseLabel.disabled = true;
+        baseLabel.setAttribute('aria-hidden', 'true');
+    }
+    lbStage.appendChild(baseLabel);
+    _lbCompareSyncBaseLabel();
+
+    const defBar = document.getElementById('lb-bottom-default');
+    const compareBar = document.getElementById('lb-bottom-compare');
+    if (defBar) defBar.hidden = true;
+    if (compareBar) compareBar.hidden = false;
+    if (lightbox) lightbox.classList.add('lb-compare-dock-mode');
+    window._lbCompareOpen = true;
+    /* The vendored component measures itself with a ResizeObserver, but its
+       box is driven by the stage picture's rendered size, which changes on
+       window resize / composer layout — re-sync our explicit px size. */
+    window._lbCompareResizeHandler = _lbCompareSizeSlider;
+    window.addEventListener('resize', window._lbCompareResizeHandler);
+    requestAnimationFrame(_lbCompareSizeSlider);
+    slider.focus({preventScroll: true});
+    /* 进入对比就把其余参考图的缩略图预载好，后续切换基本即时。 */
+    _lbComparePreloadRefs();
+}
+
+window.MagpieLightboxCompare = {
+    enter: enterLightboxCompare,
+    exit: exitLightboxCompare,
+    isOpen: () => !!window._lbCompareOpen,
+    setBase: _lbCompareSetBase,
+    openPicker: _lbCompareOpenPicker,
+    closePicker: _lbCompareClosePicker,
+    togglePicker: _lbCompareTogglePicker,
+};
+
 async function decomposeImageLayers(id, btn) {
     const dialog = window.MagpieDialog;
     if (dialog && typeof dialog.confirm === 'function') {
@@ -3423,6 +3862,7 @@ async function closeLightbox(options) {
     if (retry) retry.hidden = true;
     // Hand the stage back to the plain <img>...</img> and blur canvas.
     exitLightboxLayers({restoreBlur: false});
+    exitLightboxCompare({restoreBlur: false});
     // The info popover, the tool rail and the Flow editor never leak into
     // the next picture.
     const info = document.getElementById('lb-info-popover');
@@ -3575,6 +4015,16 @@ function bindLightboxChrome() {
         event.stopPropagation();
         exitLightboxLayers();
     });
+    const enterCompare = document.getElementById('lb-enter-compare');
+    if (enterCompare) enterCompare.addEventListener('click', (event) => {
+        event.stopPropagation();
+        enterLightboxCompare();
+    });
+    const exitCompare = document.getElementById('lb-exit-compare');
+    if (exitCompare) exitCompare.addEventListener('click', (event) => {
+        event.stopPropagation();
+        exitLightboxCompare();
+    });
 
     const fav = document.getElementById('lb-favorite');
     if (fav) fav.addEventListener('click', () => {
@@ -3690,6 +4140,19 @@ function bindLightboxChrome() {
     document.addEventListener('keydown', (e) => {
         if (!lb.classList.contains('open')) return;
         if (window.MagpieLightboxEdit && (MagpieLightboxEdit.state.editMode || MagpieLightboxEdit.state.blurMode)) return;
+        /* 对比中左右键挪滑杆而不是切图（滑杆本身也处理键盘聚焦时的方向键，
+           这里拦在文档层保证未聚焦/部分浏览器下也不切图）。 */
+        if (window._lbCompareOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+            const slider = _lbCompareSlider();
+            const active = document.activeElement;
+            const inField = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
+            if (slider && !inField) {
+                e.preventDefault();
+                const step = e.key === 'ArrowLeft' ? -2 : 2;
+                slider.value = Math.max(0, Math.min(100, Number(slider.value || 50) + step));
+                return;
+            }
+        }
         const active = document.activeElement;
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
         const id = lightboxCurrentId();
@@ -3720,6 +4183,20 @@ function generationRefUrl(ref) {
     const value = String((ref && ref.value) || '');
     if (!value) return '';
     if (kind === 'id') return '/api/thumb/' + encodeURIComponent(value) + '?w=480';
+    if (kind === 'file') return '/api/generation-ref/' + encodeURIComponent(value);
+    return value;
+}
+
+/**
+ * Full-size variant of generationRefUrl for the lightbox compare slider:
+ * a gallery reference is served from the original-file endpoint instead
+ * of the thumbnail one; file/url references are already full-size.
+ */
+function generationRefFullUrl(ref) {
+    const kind = ref && ref.kind;
+    const value = String((ref && ref.value) || '');
+    if (!value) return '';
+    if (kind === 'id') return '/api/file/' + encodeURIComponent(value);
     if (kind === 'file') return '/api/generation-ref/' + encodeURIComponent(value);
     return value;
 }
@@ -4381,7 +4858,11 @@ document.addEventListener('keydown', e => {
                选区已空时这里退出图层模式；否则走正常关灯箱。 */
             const stage = document.getElementById('lb-stage');
             const layerState = stage && stage.__magpieLayerPreview;
-            if (window._lbLayersOpen && layerState && !layerState.selection.length) {
+            if (window._lbComparePickerOpen) {
+                _lbCompareClosePicker();
+            } else if (window._lbCompareOpen) {
+                exitLightboxCompare();
+            } else if (window._lbLayersOpen && layerState && !layerState.selection.length) {
                 exitLightboxLayers();
             } else {
                 closeLightbox();

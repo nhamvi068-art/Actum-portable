@@ -229,6 +229,8 @@ window.MagpieBatchCanvasParts.push(
                     label: ref.label, selected: ref.selected !== false,
                     group: ref.group || 0,
                     isLastInGroup: !!ref.isLastInGroup,
+                    width: ref.width || null,
+                    height: ref.height || null,
                 })),
             }),
         }).then((data) => {

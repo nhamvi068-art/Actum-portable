@@ -6540,6 +6540,7 @@ const CHEVRON_LEFT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill=
                 }),
             }).then((res) => {
                 showConfigToast('预设已创建', 'ok');
+                notifyConfigChanged();
                 return loadPresets().then(() => {
                     if (res && res.preset) ApiConfigState.selectedPresetId = res.preset.id;
                     render();

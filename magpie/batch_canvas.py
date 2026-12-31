@@ -1772,21 +1772,38 @@ def append_cards(db, canvas_id, cards):
 
 
 def get_pool(db, canvas_id):
-    """画布的参考图池：主图 + 整池参考图。"""
+    """画布的参考图池：主图 + 整池参考图。
+
+    每条 ref 附带图片的 ``width`` / ``height``（从 images 表补齐，
+    不落进 batch_canvas_refs）—— 前端缩略图要按原图比例显示、
+    加载前用 ``aspect-ratio`` 预占位，尺寸记录缺失时给 None，
+    前端自行回退默认比例。主图同理给 mainImageWidth/Height。
+    """
     row = db.conn.execute(
-        "SELECT main_image_id FROM batch_canvases WHERE id=?",
+        "SELECT c.main_image_id, i.width, i.height "
+        "FROM batch_canvases c LEFT JOIN images i "
+        "ON i.id = c.main_image_id WHERE c.id=?",
         (canvas_id,)).fetchone()
     rows = db.conn.execute(
-        "SELECT image_id, code, category, slot_type, label, group_index,"
-        "       is_last_in_group, selected "
-        "FROM batch_canvas_refs WHERE canvas_id=? ORDER BY slot ASC",
+        "SELECT r.image_id, r.code, r.category, r.slot_type, r.label,"
+        "       r.group_index, r.is_last_in_group, r.selected,"
+        "       i.width, i.height "
+        "FROM batch_canvas_refs r LEFT JOIN images i "
+        "ON i.id = r.image_id "
+        "WHERE r.canvas_id=? ORDER BY r.slot ASC",
         (canvas_id,)).fetchall()
     refs = [{
         "id": r[0], "code": r[1] or "", "category": r[2] or "",
         "slotType": r[3] or "ref", "label": r[4] or "", "group": r[5] or 0,
         "isLastInGroup": bool(r[6]), "selected": bool(r[7]),
+        "width": r[8], "height": r[9],
     } for r in rows]
-    return {"mainImageId": row[0] if row else None, "refs": refs}
+    return {
+        "mainImageId": row[0] if row else None,
+        "mainImageWidth": row[1] if row else None,
+        "mainImageHeight": row[2] if row else None,
+        "refs": refs,
+    }
 
 
 def save_pool(db, canvas_id, main_image_id=None, refs=None):

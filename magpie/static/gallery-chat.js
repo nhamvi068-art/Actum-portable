@@ -178,6 +178,12 @@
         const trigger = document.getElementById('chat-trigger');
         if (trigger) trigger.classList.add('active');
         refreshScopeLabel();
+        // 面板每次打开都同步一次文本模型徽章 —— 设置里改完预设回到
+        // 画布，不用刷新页面也能看到新模型名。
+        if (window.MagpieChatBridge
+                && typeof window.MagpieChatBridge.reloadModel === 'function') {
+            window.MagpieChatBridge.reloadModel();
+        }
     }
 
     function closeChatPanel() {

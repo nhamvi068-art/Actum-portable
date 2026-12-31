@@ -557,59 +557,6 @@
     font-size: 10.5px; color: var(--muted, #64748b);
 }
 .bc-skill-composer__spacer { flex: 1 1 auto; }
-.bc-skill-stream {
-    margin: 8px 0 0; border: 1px solid #dbeafe; background: #f8fbff;
-    border-radius: 9px; overflow: hidden;
-}
-.bc-skill-stream__head {
-    display: flex; align-items: center; gap: 7px;
-    width: 100%; border: none; background: transparent; cursor: pointer;
-    padding: 6px 9px; font: inherit; font-size: 11px; font-weight: 700;
-    color: #1d4ed8; text-align: left;
-}
-.bc-skill-stream__dot {
-    width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%;
-    background: #93c5fd;
-}
-.bc-skill-stream__dot.is-running {
-    background: #2563eb;
-    animation: chat-breathe 1.4s ease-in-out infinite;
-}
-.bc-skill-stream__label {
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-}
-.bc-skill-stream__head.is-live .bc-skill-stream__label {
-    background: linear-gradient(
-        100deg,
-        currentColor 0%,
-        currentColor 38%,
-        color-mix(in srgb, currentColor 35%, transparent) 50%,
-        currentColor 62%,
-        currentColor 100%
-    );
-    background-size: 220% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: chat-shimmer 1.8s linear infinite;
-}
-.bc-skill-stream__elapsed {
-    margin-right: auto; font-size: 10px; font-weight: 500;
-    color: #64748b; font-variant-numeric: tabular-nums;
-}
-.bc-skill-stream__arrow { font-size: 10px; color: #64748b; }
-.bc-skill-stream__body {
-    max-height: 140px; overflow: auto; padding: 0 9px 8px;
-    font-size: 11px; line-height: 1.55; color: #334155;
-    white-space: pre-wrap; word-break: break-word;
-}
-.bc-skill-stream__thinking { color: #64748b; }
-.bc-skill-stream__preview {
-    margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cbd5e1;
-}
-.bc-skill-stream__preview:empty { display: none; }
-
 /* 画布文本生成 · 对话流（会话操作已在面板头，与页签同一行） */
 .bc-skill-chat { margin: 0; }
 /* 面板头右侧操作组：追加开关（与全局页「实时同步」同款 .bc-switch）
@@ -626,62 +573,6 @@
     font-size: 10.5px; color: #94a3b8; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; max-width: 220px;
 }
-.bc-chat-thread {
-    /* 固定高度而非 max-height：高度按内容撑高的话，新建对话清空
-       消息后区块会从约 200px 塌到一行字的高度，整个面板跟着
-       往里缩、下面的卡片区跳一格。固定 200px 后空/满一个样。
-       scrollbar-gutter 让滚动条常驻占位，内容多少切换时
-       内容区宽度也不跳。 */
-    height: 200px; overflow: auto;
-    scrollbar-gutter: stable;
-    box-sizing: border-box;
-    display: flex; flex-direction: column; gap: 8px;
-    margin-bottom: 8px; padding: 9px;
-    border: 1px solid var(--border, #e2e8f0); border-radius: 9px;
-    background: var(--surface-soft, #f8fafc);
-}
-.bc-chat-thread.is-empty {
-    /* 高度与有消息时一致（200px），只换虚线边框 + 透明底；
-       空状态文字在固定高度里垂直居中，不再顶着上面留一大片空白。 */
-    border-style: dashed; background: transparent;
-    justify-content: center; align-items: center;
-}
-.bc-chat-thread.is-empty .bc-chat-thread__empty { text-align: center; }
-.bc-chat-thread__empty {
-    font-size: 11px; color: var(--muted, #64748b); line-height: 1.55;
-}
-.bc-chat-bubble {
-    max-width: 92%; padding: 7px 10px; border-radius: 9px;
-    font-size: 11px; line-height: 1.55;
-    white-space: pre-wrap; word-break: break-word;
-}
-.bc-chat-bubble--user {
-    align-self: flex-end; background: #ede9fe; color: #312e81;
-}
-.bc-chat-bubble--assistant {
-    align-self: flex-start; background: var(--surface, #fff);
-    border: 1px solid var(--border, #e2e8f0); color: var(--ink, #111113);
-}
-.bc-chat-bubble--assistant.is-error { border-color: #fca5a5; background: #fef2f2; }
-.bc-chat-bubble--system {
-    align-self: center; font-size: 10.5px; color: var(--muted, #64748b);
-    background: #f1f5f9; border-radius: 999px; padding: 3px 10px;
-}
-.bc-chat-bubble__role {
-    font-size: 10px; font-weight: 700; color: var(--muted, #64748b);
-    margin-bottom: 3px;
-}
-.bc-chat-bubble__thinking {
-    margin-bottom: 5px; font-size: 10.5px; color: #64748b;
-}
-.bc-chat-bubble__thinking summary { cursor: pointer; }
-.bc-chat-bubble__thinking > div {
-    margin-top: 4px; white-space: pre-wrap;
-    max-height: 110px; overflow: auto;
-}
-.bc-chat-bubble__error { color: #b91c1c; }
-.bc-chat-bubble.is-live .bc-chat-bubble__text { opacity: .85; }
-
 /* 历史对话 —— 图库助手同款下拉菜单（.chat-history-* 在 gallery.css /
    chat-components.css 里），这里只补画布内的适配：菜单宽度和
    生成中禁用态。展开/收起、点外面关、Esc 关都在 JS 里。 */
@@ -929,24 +820,25 @@
 }
 
 /* 固定槽位矩阵 —— 一横排四列（四视图 / 人物 / 调性图 / 卖点图），
-   每列头是本列的步骤徽章、数量、必填/可选提示；列内缩略卡横向排布，
-   多出来的往右滚，整块高度固定，不往下堆行。
+   按图数比例分宽（flex-grow 由 render.js 按格数注入）：图多的列
+   自动拉长，列内图片不换行、等分列宽，不再左右滑动。
+   每列头是本列的步骤徽章、数量、必填/可选提示。
    沿用旧 .bc-ref 视觉基调，不覆盖卡片选择器用的旧规则。 */
 .bc-refpool-body--slots {
     display: flex; flex-direction: column; gap: 8px;
     overflow-x: visible;
 }
 .bc-slot-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: stretch;
 }
 @media (max-width: 980px) {
-    .bc-slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bc-slot-row { flex-grow: 1 !important; flex-basis: calc(50% - 4px) !important; }
 }
 @media (max-width: 620px) {
-    .bc-slot-grid { grid-template-columns: minmax(0, 1fr); }
+    .bc-slot-row { flex-basis: 100% !important; }
 }
 .bc-slot-row {
     display: flex; flex-direction: column; gap: 6px;
@@ -987,8 +879,7 @@
 .bc-slot-row__cells {
     display: flex; flex-wrap: nowrap; align-items: stretch;
     gap: 6px; flex: 1; min-width: 0;
-    overflow-x: auto; padding-bottom: 2px;
-    scrollbar-width: thin;
+    overflow-x: visible; padding-bottom: 2px;
 }
 .bc-refpool-head__left {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -998,7 +889,7 @@
 .bc-legacy-migrate { flex-shrink: 0; }
 
 .bc-slot-cell {
-    position: relative; width: 96px; min-height: 86px; flex-shrink: 0;
+    position: relative; flex: 1 1 0; min-width: 0; min-height: 86px;
     border: 1px solid #e2e8f0; border-radius: 8px; background: #fff;
     padding: 4px; display: flex; flex-direction: column; gap: 3px;
 }
@@ -1036,16 +927,20 @@
     font-size: 9px; font-weight: 600; color: #64748b;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* 缩略图等高 + 原比例：框高统一固定（同一行所有格子一样高），
+   图片用 object-fit: contain 在框内按原始宽高比完整居中呈现 ——
+   不拉伸变形、不裁剪；比例悬殊时框内留白。空槽占位同高对齐。 */
 .bc-slot-cell__img-wrap {
-    position: relative; height: 44px; width: 100%;
+    position: relative; width: 100%; height: 76px;
     border-radius: 5px; overflow: hidden; background: #f8fafc;
     cursor: pointer; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
 }
 .bc-slot-cell__img-wrap .bc-ref-img {
-    width: 100%; height: 100%; object-fit: cover;
+    width: 100%; height: 100%; object-fit: contain; display: block;
 }
 .bc-slot-cell__placeholder {
-    height: 44px; display: flex; align-items: center; justify-content: center;
+    height: 76px; display: flex; align-items: center; justify-content: center;
     text-align: center; font-size: 9px; color: #94a3b8;
     border-radius: 5px; border: 1px dashed #e2e8f0; background: #f8fafc;
     flex-shrink: 0; padding: 0 3px;

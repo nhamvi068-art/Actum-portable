@@ -643,26 +643,37 @@
 
 /* The pinned gallery pictures. There can be MANY of them, so they live in
    a wrapping row instead of a single card. */
+.chat-composer { min-width: 0; }
+/* 紧凑芯片换行排布：每枚只有缩略图+#id，本身就窄，6 张约两行高。
+   上一版改单行横滑后，超出的图片被裁在面板外、滚动条又隐藏了，
+   用户根本看不到也滑不动 —— 看起来就是「被截断」。换回换行，
+   最多两行高，引用再多就在条内纵向滚动（滚轮可达），绝不裁切。 */
 .chat-refs {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    align-items: flex-start;
+    align-items: center;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    max-height: 68px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
 }
 .chat-ref {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     border: 1px solid var(--border);
-    border-radius: 10px;
-    /* The name can be long -- cap the card so a row of references wraps
-       instead of overflowing the 400px panel. */
-    max-width: 210px;
+    border-radius: 9999px;
+    flex: 0 0 auto;
     min-width: 0;
     background: var(--surface-soft);
-    padding: 5px 8px;
+    padding: 3px 6px 3px 4px;
 }
-.chat-ref-main { display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; }
+.chat-ref-main { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; min-width: 0; }
 /* 基准主图的那张引用 —— 用紫色描边跟边框托出来。
    提示词里的「[图1]」指的是它，用户得一眼认出来。 */
 .chat-ref.is-main {
@@ -681,14 +692,16 @@
     padding: 3px 4px;
 }
 .chat-ref-main img {
-    width: 26px; height: 26px;
+    width: 22px; height: 22px;
     object-fit: cover;
     border-radius: 6px;
     border: 1px solid var(--border);
     /* The thumbnail opens the full-size picture, so it has to look
-       clickable. */
+       clickable. flex-basis 必须和 width 一致（22px），旧的 26px 会盖过
+       width 让尺寸对不上；flex-shrink: 0 保证芯片再窄也不压图。 */
     cursor: zoom-in;
-    flex: 0 0 26px;
+    flex: 0 0 22px;
+    flex-shrink: 0;
 }
 .chat-ref-main img:hover { border-color: var(--subtle); }
 .chat-ref-id {
@@ -714,6 +727,23 @@
     padding: 2px 4px;
 }
 .chat-ref-clear:hover { color: var(--text); }
+
+/* 画布裂变回复：JSON 已在服务端落卡，助手里只展示结构化清单，避免满屏裸 JSON。 */
+/* 宽度链必须全程可收缩：`.chat-msg` 是列向 flex 且 align-items:flex-start，
+   子项按内容宽（fit-content）定宽；标题又是不换行的长句。任一层缺
+   min-width:0 / max-width:100%，长标题就把整列撑出面板，右侧被
+   `.chat-messages` 的 overflow-x:hidden 裁掉 —— 这正是「卡片右侧截断」。 */
+.chat-cards { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 4px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.chat-cards-head { display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%; }
+.chat-cards-title { font-size: 12px; font-weight: 700; color: var(--text); }
+.chat-cards-hint { font-size: 10.5px; color: var(--muted); }
+.chat-card-item { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 7px 9px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.chat-card-item__head { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.chat-card-item__no { flex: 0 0 auto; min-width: 18px; height: 18px; border-radius: 9999px; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; background: var(--ink, #111827); padding: 0 5px; }
+.chat-card-item__title { flex: 1 1 auto; min-width: 0; font-size: 11.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-card-item__ref { flex: 0 0 auto; font-size: 10px; color: var(--muted); border: 1px solid var(--border); border-radius: 9999px; padding: 2px 6px; white-space: nowrap; }
+.chat-card-item__prompt { margin-top: 4px; font-size: 11px; line-height: 1.55; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.chat-cards-pending { font-size: 11.5px; color: var(--muted); margin: 2px 0 4px; }
 /* 「全部清空」—— only worth showing when there is more than one. */
 .chat-ref-clear-all {
     align-self: center;

@@ -178,6 +178,33 @@
         return records;
     }
 
+    const POOL_SLOT_TYPES = ['fourView', 'person', 'mood', 'sellingPoint'];
+
+    function normalizePoolImages(record) {
+        const raw = record && record.poolImages;
+        if (Array.isArray(raw)) {
+            const out = [];
+            raw.forEach((item) => {
+                if (!item) return;
+                const imageId = Number(item.imageId);
+                if (!imageId || !(imageId > 0)) return;
+                if (POOL_SLOT_TYPES.indexOf(item.slotType) < 0) return;
+                out.push({ imageId: imageId, slotType: item.slotType });
+            });
+            if (out.length) return out;
+        }
+        // 旧指令兼容：只有 ref1/ref2 时，映射为四视图 + 卖点图（生成图是结果，不入池）。
+        if (record && (record.category || 'image') === 'instruction') {
+            const mapped = [];
+            const r1 = Number(record.ref1ImageId);
+            const r2 = Number(record.ref2ImageId);
+            if (r1 > 0) mapped.push({ imageId: r1, slotType: 'fourView' });
+            if (r2 > 0) mapped.push({ imageId: r2, slotType: 'sellingPoint' });
+            return mapped;
+        }
+        return [];
+    }
+
     function normalize(record) {
         return {
             id: record.id || ('local-' + Math.random().toString(36).slice(2, 10)),
@@ -212,6 +239,8 @@
             ownImages: Array.isArray(record.ownImages)
                 ? record.ownImages.map(Number).filter((n) => !isNaN(n))
                 : [],
+            // 指令的四模块池图 [{imageId, slotType}] —— 旧记录在上行归一化时映射。
+            poolImages: normalizePoolImages(record),
         };
     }
 
@@ -286,6 +315,7 @@
             archived: !!record.archived,
             archivedAt: record.archivedAt || '',
             createdAt: record.createdAt,
+            poolImages: normalizePoolImages(record),
         }));
     }
 
@@ -336,6 +366,7 @@
             archived: !!record.archived,
             archivedAt: record.archivedAt || '',
             createdAt: record.createdAt,
+            poolImages: normalizePoolImages(record),
         }));
     }
 
@@ -412,6 +443,9 @@
         if (opts.ownImages !== undefined) {
             payload.ownImages = (opts.ownImages || []).slice();
         }
+        if (opts.poolImages !== undefined) {
+            payload.poolImages = normalizePoolImages({ poolImages: opts.poolImages, category: category });
+        }
         try {
             const result = await json('/api/prompts', 'POST', payload);
             const record = result && result.prompt;
@@ -441,6 +475,7 @@
                     ref2ImageId: opts.ref2ImageId,
                     genImageId: opts.genImageId,
                     ownImages: opts.ownImages || [],
+                    poolImages: opts.poolImages,
                     createdAt: Date.now(),
                 });
                 CACHE.push(created);
@@ -626,6 +661,10 @@
         if (patch.genImageId !== undefined) body.genImageId = patch.genImageId;
         // 这张卡自己拥有的图片 —— 服务端靠它决定删卡片时能删哪些图。
         if (patch.ownImages !== undefined) body.ownImages = (patch.ownImages || []).slice();
+        if (patch.poolImages !== undefined) {
+            body.poolImages = patch.poolImages === null ? null
+                : normalizePoolImages({ poolImages: patch.poolImages, category: patch.category || record.category });
+        }
         const result = await json('/api/prompts/' + encodeURIComponent(id), 'PATCH', body);
         const next = result && result.prompt;
         if (next) {

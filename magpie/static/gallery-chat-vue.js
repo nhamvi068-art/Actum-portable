@@ -596,6 +596,16 @@
             const remoteOrphanTurnIds = new Set();
             let remoteBackfillInFlight = false;
             let remoteBackfillRequested = false;
+            // 增量 patch 的签名缓存：流式同步时没变的轮次直接复用时间线
+            // 条目对象，不整表重建（对齐 99AI streamSession 的 patch 思路）。
+            const streamTurnSigs = new Map();
+            function streamTurnSig(turn, entry) {
+                return [turn.turnId, turn.status, (turn.text || '').length,
+                    (turn.reasoning || '').length, turn.error || '',
+                    (turn.toolCalls || []).length,
+                    entry ? (entry.turn.toolCalls || []).length : -1,
+                    entry ? entry.turn.status : ''].join('|');
+            }
 
             /**
              * 把刚跑完的那一轮从服务器重新读一遍。
@@ -1512,10 +1522,21 @@
                         if (live) {
                             if (!merged.has(live.turnId)) {
                                 merged.add(live.turnId);
-                                next.push({
-                                    kind: 'assistant',
-                                    turn: buildTurn(live, entry.turn) || live,
-                                });
+                                // 还在流式输出但内容没变（只有思考在涨等）时
+                                // 复用原条目，避免每帧整表重建强制全量渲染。
+                                const sig = streamTurnSig(live, entry);
+                                if (streamTurnSigs.get(live.turnId) === sig
+                                        && entry.turn.text === live.text
+                                        && entry.turn.reasoning === live.reasoning
+                                        && entry.turn.status === live.status) {
+                                    next.push(entry);
+                                } else {
+                                    streamTurnSigs.set(live.turnId, sig);
+                                    next.push({
+                                        kind: 'assistant',
+                                        turn: buildTurn(live, entry.turn) || live,
+                                    });
+                                }
                             }
                             return;
                         }
@@ -2886,9 +2907,9 @@
                 }
                 __removeReference(id);
             }
-            function clearReferences() {
-                __clearReferences();
-            }
+            // 注：这里不要再定义 clearReferences —— 它在 setup 前段已定义
+            // （批量模式下还要清画布图池）。同名函数声明后者会覆盖前者，
+            // 会让「全部清空」只清服务端引用、图池残留。
 
             /**
              * 挑图面板里选了一张图 —— 钉进输入框。
@@ -3101,6 +3122,21 @@
              */
             async function maybeBackfillRemoteUserTurns() {
                 if (!remoteOrphanTurnIds.size) return;
+                // 流式进行中的轮次不能补拉：这一轮还没落库，历史里只有
+                // 问题行、没有回答的 reasoning。全量替换会把正在实时
+                // 累加的思考/正文冲掉（看起来就是「思考不流式」）。
+                // 先记着，等这轮结束（turn.persisted 到达）再补拉。
+                const turnsNow = stream.value
+                    ? stream.value.state.turns : null;
+                const finishedIds = Array.from(remoteOrphanTurnIds).filter((id) => {
+                    const live = turnsNow ? turnsNow.get(id) : null;
+                    return !live || live.status !== 'running';
+                });
+                if (!finishedIds.length) {
+                    remoteBackfillRequested = true;
+                    return;
+                }
+                finishedIds.forEach((id) => remoteOrphanTurnIds.delete(id));
                 if (remoteBackfillInFlight) {
                     remoteBackfillRequested = true;
                     return;
@@ -3108,18 +3144,30 @@
                 remoteBackfillInFlight = true;
                 const sidAtStart = sessionId.value;
                 try {
-                    await reloadTimeline();
+                    await reloadTimelinePreservingLive();
                 } catch (err) { /* 忽略，下次 onUpdate 还会再触发 */ }
                 finally {
                     remoteBackfillInFlight = false;
                 }
-                remoteOrphanTurnIds.clear();
                 if (remoteBackfillRequested
                         && String(sessionId.value || '') === String(sidAtStart || '')) {
                     remoteBackfillRequested = false;
                     maybeBackfillRemoteUserTurns();
                 } else {
                     remoteBackfillRequested = false;
+                }
+            }
+
+            /**
+             * 全量拉历史但保住实时轮次：reloadTimeline 的整表替换只适合
+             * 「重新生成/编辑」这类行已经变了的场景；远程补拉时实时流里
+             * 可能还有更新的正文/思考，替换完立刻用 syncTimelineFromStream
+             * 把实时轮次合并回去（mergeTurn 以实时为准）。
+             */
+            async function reloadTimelinePreservingLive() {
+                await reloadTimeline();
+                if (stream.value && sessionId.value) {
+                    syncTimelineFromStream();
                 }
             }
 
@@ -3446,6 +3494,12 @@
         };
         document.addEventListener('magpie:config-changed', reload);
         window.addEventListener('magpie:config-changed', reload);
+        // 设置窗关掉/切回来时再同步一次：有些保存路径在设置窗内完成，
+        // 用户看不到面板有没有跟上，回来聚焦时拉一次最稳（一个 GET）。
+        window.addEventListener('focus', reload);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) reload();
+        });
     }
 
     // The panel shell (gallery-chat.js) needs to push state into the Vue

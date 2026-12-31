@@ -217,11 +217,35 @@
         // ── 发布节流 ──────────────────────────────────────────────
         let pending = false;
         let frame = null;
+        // 思考增量独立节流（对齐 99AI streamSession 的 reasoningDirty）：
+        // reasoning.delta 到得比正文更碎，不跟正文挤同一个 rAF 合并点，
+        // 到点由定时器立即发布一次，避免思考看起来「攒完才一次性出现」。
+        const REASONING_PUBLISH_INTERVAL_MS = 100;
+        let reasoningDirty = false;
+        let reasoningTimer = null;
+
+        function clearReasoningTimer() {
+            if (reasoningTimer) {
+                clearTimeout(reasoningTimer);
+                reasoningTimer = null;
+            }
+        }
 
         function publishNow() {
             pending = false;
+            reasoningDirty = false;
+            clearReasoningTimer();
             reportFinishedTurns();
             if (opts.onUpdate) opts.onUpdate();
+        }
+
+        function scheduleReasoningPublish() {
+            reasoningDirty = true;
+            if (reasoningTimer) return;
+            reasoningTimer = setTimeout(() => {
+                reasoningTimer = null;
+                if (reasoningDirty) schedulePublish(true);
+            }, REASONING_PUBLISH_INTERVAL_MS);
         }
 
         /**
@@ -289,6 +313,24 @@
             }
             if (event.seq) state.lastSeq = event.seq;
 
+            // 非轮次事件（如 canvas.cards）：没有 turn 状态要归约，但调用方
+            // 可能等着它刷新画布。以往这里直接走 switch 落空、onEvent 从未
+            // 被调用，画布只能靠 turn.persisted 间接刷新——慢且不可靠。
+            // 现在统一从这里分发：先推进 seq（已做），再交给 onEvent。
+            if (event.type === 'canvas.cards') {
+                if (!event.replay) {
+                    const turn = ensureTurn(event.turnId);
+                    if (turn) turn.live = true;
+                    if (typeof opts.onEvent === 'function') {
+                        try { opts.onEvent(event); } catch (err) {
+                            console.error('[magpie] canvas.cards 回调失败', err);
+                        }
+                    }
+                }
+                schedulePublish(true);
+                return;
+            }
+
             const turn = ensureTurn(event.turnId || state.activeTurnId);
             if (!turn) return;
             if (event.messageId) turn.messageId = event.messageId;
@@ -317,12 +359,12 @@
                     schedulePublish(true);
                     break;
                 case 'message.delta':
-                    turn.text += event.data.delta || '';
+                    turn.text += (event.data && event.data.delta) || '';
                     schedulePublish();
                     break;
                 case 'reasoning.delta':
-                    turn.reasoning += event.data.delta || '';
-                    schedulePublish();
+                    turn.reasoning += (event.data && event.data.delta) || '';
+                    scheduleReasoningPublish();
                     break;
                 case 'tool.start':
                     applyToolEvent(turn, event);
@@ -484,6 +526,8 @@
         }
 
         function disconnect() {
+            clearReasoningTimer();
+            reasoningDirty = false;
             if (reconnectTimer) {
                 clearTimeout(reconnectTimer);
                 reconnectTimer = null;
@@ -496,6 +540,9 @@
         }
 
         function reset() {
+            clearReasoningTimer();
+            reasoningDirty = false;
+            pending = false;
             state.turns.clear();
             state.activeTurnId = null;
             state.lastSeq = 0;

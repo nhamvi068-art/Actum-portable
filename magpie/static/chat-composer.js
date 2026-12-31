@@ -603,25 +603,23 @@
                  @dragover="onDragOver" @dragleave="onDragLeave" @drop="onDrop">
                 <div class="chat-refs" v-if="references.length">
                     <div class="chat-ref" v-for="ref in references" :key="ref.id"
-                         :class="{ 'is-main': isMainImage(ref) }">
-                        <!-- 缩略图**保留** —— 用户得一眼看出自己带了哪几张图，
-                             光看 #id 和文件名认不出来。点一下能放大。 -->
+                         :class="{ 'is-main': isMainImage(ref) }"
+                         :title="(ref.title || '') + ' · #' + ref.id + (isMainImage(ref) ? ' · 基准主图（图1）' : '')">
+                        <!-- 单行紧凑条：只留缩略图 + #id（+图1 角标），名称靠 title 悬停看。
+                             以前每张引用都带文件名一行行换行，图池 6 张就占掉半个输入区。 -->
                         <div class="chat-ref-main">
                             <img :src="ref.url" alt="" title="点击放大"
                                  @click="$emit('preview-reference', ref)" />
-                            <!-- 基准主图标一个「图1」角标 —— 提示词里的
-                                 [图1] 就是它，用户得认得出来。 -->
                             <span class="chat-ref-badge" v-if="isMainImage(ref)"
                                   title="基准主图 · 图1">图1</span>
                             <span class="chat-ref-id">#{{ ref.id }}</span>
-                            <span class="chat-ref-name">{{ ref.title }}</span>
                         </div>
                         <button class="chat-ref-clear" title="移除引用"
                                 @click="$emit('remove-reference', ref.id)">×</button>
                     </div>
                     <button class="chat-ref-clear-all" title="清空所有引用"
                             v-if="references.length > 1"
-                            @click="$emit('clear-references')">全部清空</button>
+                            @click="$emit('clear-references')">清空</button>
                 </div>
 
                 <Attachments :attachments="attachments"

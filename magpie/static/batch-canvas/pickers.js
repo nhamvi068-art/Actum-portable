@@ -248,9 +248,12 @@ window.MagpieBatchCanvasParts.push(
                     if (type === 'ref' && !main
                         && !State.pool.refs.length) {
                         State.pool.mainImageId = image.id;
+                        State.pool.mainImageWidth = image.width || null;
+                        State.pool.mainImageHeight = image.height || null;
                         return;
                     }
-                    const ref = makePoolRef(image.id, type, image.filename || '');
+                    const ref = makePoolRef(image.id, type, image.filename || '',
+                        image.width, image.height);
                     ref.code = 'REF_' + String(nextCode).padStart(2, '0');
                     State.pool.refs.push(ref);
                 });
@@ -278,6 +281,8 @@ window.MagpieBatchCanvasParts.push(
                 if (!images || !images.length
                     || !uploadCanvasMatches(canvasId)) return;
                 State.pool.mainImageId = images[0].id;
+                State.pool.mainImageWidth = images[0].width || null;
+                State.pool.mainImageHeight = images[0].height || null;
                 toast('基准主图已更新');
                 savePool();
             })
@@ -308,7 +313,8 @@ window.MagpieBatchCanvasParts.push(
                     if (idx >= 0) keys.splice(idx, 1);
                 }
                 State.pool.refs.push(makePoolRef(
-                    images[0].id, type, images[0].filename || ''));
+                    images[0].id, type, images[0].filename || '',
+                    images[0].width, images[0].height));
                 toast('已新增 1 张' + poolSlotName(type));
                 savePool();
             })
@@ -326,7 +332,7 @@ window.MagpieBatchCanvasParts.push(
      *
      * ``newId`` 是新的图库 id，``label`` 是显示用的名字。
      */
-    function replaceRef(newId, refId, label, slotType) {
+    function replaceRef(newId, refId, label, slotType, width, height) {
         const target = poolRefs().find((ref) => Number(ref.id) === Number(refId));
         if (!target) return;
         // 这一格**同时也是基准主图**的话（主图是从池子里选的那张），
@@ -345,7 +351,15 @@ window.MagpieBatchCanvasParts.push(
         target.category = poolSlotCategory(type);
         target.slotType = type;
         target.selected = target.selected !== false;
-        if (wasMain) State.pool.mainImageId = newId;
+        const rw = Number(width);
+        const rh = Number(height);
+        target.width = rw > 0 ? rw : null;
+        target.height = rh > 0 ? rh : null;
+        if (wasMain) {
+            State.pool.mainImageId = newId;
+            State.pool.mainImageWidth = target.width;
+            State.pool.mainImageHeight = target.height;
+        }
     }
 
     /**
@@ -370,7 +384,8 @@ window.MagpieBatchCanvasParts.push(
             .then((images) => {
                 if (!images || !images.length
                     || !uploadCanvasMatches(canvasId)) return;
-                replaceRef(images[0].id, refId, images[0].filename || '', slotType);
+                replaceRef(images[0].id, refId, images[0].filename || '', slotType,
+                    images[0].width, images[0].height);
                 toast('参考图已替换');
                 savePool();
             })
@@ -536,36 +551,81 @@ window.MagpieBatchCanvasParts.push(
      *
      * ``mode`` 有三种：
      *
-     *   * ``"main"`` —— 挑一张当**基准主图**（换掉现在那张）。
+     *   * ``"main"`` —— 挑一张当**基准主图**（换掉现在那张，单选）。
      *   * ``"ref"``  + ``refId`` —— 挑一张**替换那一格参考图**
-     *     （编号不变，提示词里的 [图N] 不用改）。
-     *   * ``"ref-add"``（或任何其它值）—— 挑一张**新增**到池子末尾。
+     *     （编号不变，提示词里的 [图N] 不用改，单选）。
+     *   * ``"ref-add"``（或任何其它值）—— **可多选新增**到池子末尾：
+     *     点格子切换选中、底栏「确定」一次性批量入池。
      */
     function openPicker(mode, refId, slotType, emptyKey) {
         const type = SLOT_TYPES.indexOf(slotType) >= 0 ? slotType : 'ref';
+        const isAdd = mode !== 'main' && mode !== 'ref';
+        const picked = [];
+        const pickedDims = {};
         const backdrop = document.createElement('div');
         backdrop.className = 'bc-picker-backdrop';
         backdrop.innerHTML =
             '<div class="bc-picker">' +
               '<div class="bc-picker-head">' +
-                '<span class="bc-picker-title">在当前项目库中挑选</span>' +
+                '<span class="bc-picker-title">' +
+                  (isAdd ? '在当前项目库中挑选（可多选）' : '在当前项目库中挑选') +
+                '</span>' +
                 '<input class="bc-input" id="bcPickerSearch" type="text" ' +
                     'placeholder="搜索图库（文件名 / 标签）" />' +
                 '<button class="bc-icon-btn" id="bcPickerClose" ' +
                     'title="关闭">✕</button>' +
               '</div>' +
               '<div class="bc-picker-grid" id="bcPickerGrid"></div>' +
+              (isAdd
+                ? '<div class="bc-picker-foot">' +
+                    '<span class="bc-picker-foot__count" ' +
+                        'id="bcPickerCount">已选 0 张</span>' +
+                    '<button class="bc-btn bc-btn--mini" ' +
+                        'id="bcPickerConfirm" disabled>确定</button>' +
+                  '</div>'
+                : '') +
             '</div>';
         document.body.appendChild(backdrop);
 
         const grid = backdrop.querySelector('#bcPickerGrid');
         const search = backdrop.querySelector('#bcPickerSearch');
+        const countEl = backdrop.querySelector('#bcPickerCount');
+        const confirmBtn = backdrop.querySelector('#bcPickerConfirm');
         // 序号：只有最后一次搜索的响应会被渲染。
         let loadGeneration = 0;
 
         const close = mountBcModal(backdrop, search);
         backdrop.querySelector('#bcPickerClose')
             .addEventListener('click', close);
+
+        function syncCount() {
+            if (!countEl) return;
+            countEl.textContent = '已选 ' + picked.length + ' 张';
+            if (confirmBtn) confirmBtn.disabled = !picked.length;
+        }
+
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', () => {
+                if (!picked.length) return;
+                const ids = picked.slice();
+                close();
+                // 空槽只消费一次 —— 批量入池时其余图都是追加。
+                if (emptyKey) {
+                    const keys = poolEmptySlotKeys(type);
+                    const idx = keys.indexOf(emptyKey);
+                    if (idx >= 0) keys.splice(idx, 1);
+                }
+                ids.forEach((id) => {
+                    const dims = pickedDims[id] || {};
+                    State.pool.refs.push(makePoolRef(id, type, '图库 #' + id,
+                        dims.width, dims.height));
+                });
+                render();
+                savePool();
+                toast('已新增 ' + ids.length + ' 张' + poolSlotName(type));
+            });
+            syncCount();
+        }
 
         function load(query) {
             grid.innerHTML = '<div class="bc-picker-hint">加载中…</div>';
@@ -591,27 +651,57 @@ window.MagpieBatchCanvasParts.push(
                             '图库里还没有匹配的图</div>';
                         return;
                     }
-                    grid.innerHTML = images.map(pickerCellHtml).join('');
+                    grid.innerHTML = images.map((image) =>
+                        pickerCellHtml(image, picked.indexOf(Number(image.id)) >= 0)
+                    ).join('');
                     grid.querySelectorAll('[data-pick-id]').forEach((cell) => {
                         cell.addEventListener('click', () => {
                             const id = Number(cell.dataset.pickId);
+                            if (isAdd) {
+                                // 多选 —— 切换选中态，不关弹层；确认时批量入池。
+                                const at = picked.indexOf(id);
+                                if (at >= 0) {
+                                    picked.splice(at, 1);
+                                    delete pickedDims[id];
+                                } else {
+                                    picked.push(id);
+                                    const pickedImage = images.find(
+                                        (img) => Number(img.id) === id);
+                                    if (pickedImage) {
+                                        pickedDims[id] = {
+                                            width: pickedImage.width,
+                                            height: pickedImage.height,
+                                        };
+                                    }
+                                }
+                                if (picked.indexOf(id) !== -1) {
+                                    cell.classList.add('is-on');
+                                    addTick(cell);
+                                } else {
+                                    cell.classList.remove('is-on');
+                                    removeTick(cell);
+                                }
+                                syncCount();
+                                return;
+                            }
+                            const pickedImage = images.find(
+                                (img) => Number(img.id) === id);
                             if (mode === 'main') {
                                 State.pool.mainImageId = id;
-                            } else if (mode === 'ref') {
+                                State.pool.mainImageWidth = pickedImage
+                                    ? pickedImage.width : null;
+                                State.pool.mainImageHeight = pickedImage
+                                    ? pickedImage.height : null;
+                            } else {
                                 // 替换那一格 —— **原地**改，编号不变。
                                 //
                                 // 跟上传替换走的是同一套逻辑，所以「这一格
                                 // 同时也是基准主图」的情况也要一样处理
                                 // —— 主图得跟着换，否则「图1」和「图2」
                                 // 会指向同一张旧图。
-                                replaceRef(id, refId, '图库 #' + id, type);
-                            } else {
-                                const keys = emptyKey
-                                    ? poolEmptySlotKeys(type) : [];
-                                const idx = keys.indexOf(emptyKey);
-                                if (idx >= 0) keys.splice(idx, 1);
-                                State.pool.refs.push(makePoolRef(
-                                    id, type, '图库 #' + id));
+                                replaceRef(id, refId, '图库 #' + id, type,
+                                    pickedImage ? pickedImage.width : null,
+                                    pickedImage ? pickedImage.height : null);
                             }
                             close();
                             render();
@@ -961,7 +1051,8 @@ window.MagpieBatchCanvasParts.push(
         const key = String(keyword || '').trim().toLowerCase();
         if (key) {
             records = records.filter((r) =>
-                String(r.content || '').toLowerCase().includes(key));
+                String(r.title || '').toLowerCase().includes(key)
+                || String(r.content || '').toLowerCase().includes(key));
         }
         return records;
     }
@@ -988,9 +1079,42 @@ window.MagpieBatchCanvasParts.push(
      * 点词条 = **插到光标处**，面板**不关** —— 用户往往要连着插几条。
      *
      * @param {HTMLElement} anchor  面板贴着它展开（就是那颗按钮）。
-     * @param {function(string)} onPick  选中一条时调用，参数是正文。
+     * @param {function(object)} onPick  选中一条时调用，参数是整条记录。
      * @param {object} [opts]  ``{category, title}`` —— 不传则是图片提示词库。
      */
+    function promptLibraryPoolEntries(record) {
+        if (!record) return [];
+        const out = [];
+        const push = (imageId, slotType) => {
+            const id = Number(imageId);
+            if (!(id > 0)) return;
+            if (['fourView', 'person', 'mood', 'sellingPoint'].indexOf(slotType) < 0) return;
+            out.push({ imageId: id, slotType: slotType });
+        };
+        if (Array.isArray(record.poolImages)) {
+            record.poolImages.forEach((e) => { if (e) push(e.imageId, e.slotType); });
+        }
+        if (!out.length && (record.category || 'image') === 'instruction') {
+            push(record.ref1ImageId, 'fourView');
+            push(record.ref2ImageId, 'sellingPoint');
+        }
+        return out;
+    }
+
+    function promptLibraryPoolHint(record) {
+        const entries = promptLibraryPoolEntries(record);
+        if (!entries.length) return '';
+        const labels = {
+            fourView: '四视图', person: '人物', mood: '调性', sellingPoint: '卖点',
+        };
+        const counts = {};
+        entries.forEach((e) => { counts[e.slotType] = (counts[e.slotType] || 0) + 1; });
+        return ['fourView', 'person', 'mood', 'sellingPoint']
+            .filter((t) => counts[t])
+            .map((t) => labels[t] + ' ' + counts[t])
+            .join(' · ');
+    }
+
     function openPromptLibrary(anchor, onPick, opts) {
         // 再点一次同一颗按钮 = 收起。
         const wasOpen = !!_promptLibrary;
@@ -1010,19 +1134,36 @@ window.MagpieBatchCanvasParts.push(
         const state = { group: 'history', keyword: '' };
 
         function rowHtml(record) {
+            const title = String(record.title || '').trim();
+            const coverHtml = record.cover
+                ? '<span class="prompt-row__cover">' +
+                  '<img src="' + esc(record.cover) + '" alt="" loading="lazy" /></span>'
+                : '';
+            // 有标题时以标题为主显示（与图库输入栏「我的提示词」一致），
+            // 正文退到后面的次级预览行；悬停/点击插入的仍是正文。
+            const textHtml = title
+                ? '<span class="prompt-row__text prompt-row__text--titled" ' +
+                  'title="' + esc(title) + '">' + esc(title) + '</span>' +
+                  '<span class="prompt-row__preview" title="' +
+                    esc(record.content) + '">' + esc(record.content) + '</span>'
+                : '<span class="prompt-row__text" title="' +
+                    esc(record.content) + '">' + esc(record.content) + '</span>';
             return '<div class="prompt-row" data-lib-row="' + esc(record.id) + '"' +
                 ' data-aib-prompt="' + esc(record.content) + '"' +
-                (record.title
-                    ? ' data-aib-prompt-title="' + esc(record.title) + '"' : '') +
+                (title
+                    ? ' data-aib-prompt-title="' + esc(title) + '"' : '') +
                 (record.cover
                     ? ' data-aib-prompt-cover="' + esc(record.cover) + '"' : '') + '>' +
                 '<div class="prompt-row__main">' +
-                  '<span class="prompt-row__text" title="' + esc(record.content) + '">' +
-                    esc(record.content) + '</span>' +
+                  coverHtml + textHtml +
                 '</div>' +
                 '<div class="prompt-row__side">' +
                   '<span class="prompt-row__meta">' +
                     promptLibraryTime(record.createdAt) + '</span>' +
+                  (category === 'instruction' && promptLibraryPoolHint(record)
+                    ? '<span class="prompt-row__pool-meta">' +
+                      esc(promptLibraryPoolHint(record)) + '</span>'
+                    : '') +
                 '</div>' +
               '</div>';
         }
@@ -1090,7 +1231,11 @@ window.MagpieBatchCanvasParts.push(
                     listHtml() +
                   '</div>' +
                   '<div class="prompt-list-panel__footer">' +
-                    '<span class="prompt-list-panel__hint">点击词条插入到光标处</span>' +
+                    '<span class="prompt-list-panel__hint">' +
+                    (category === 'instruction'
+                        ? '点击词条将替换需求文本与参考图池'
+                        : '点击词条插入到光标处') +
+                    '</span>' +
                   '</div>' +
                 '</div>';
             position();
@@ -1162,8 +1307,14 @@ window.MagpieBatchCanvasParts.push(
                 const record = store && store.all().find((r) =>
                     String(r.id) === String(row.dataset.libRow));
                 if (record && typeof onPick === 'function') {
-                    onPick(record.content);
-                    if (typeof toast === 'function') toast('已插入' + itemNoun);
+                    // 传整条记录：指令分支要正文 + 四模块池图一起用；
+                    // 图片提示词分支自己取 record.content，行为不变。
+                    const picked = onPick(record);
+                    if (category !== 'instruction'
+                        && typeof toast === 'function') {
+                        toast('已插入' + itemNoun);
+                    }
+                    void picked;
                 }
             }
         }

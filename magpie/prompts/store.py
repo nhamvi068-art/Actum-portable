@@ -182,6 +182,9 @@ def _row_to_dict(row, db=None, present_ids=None) -> dict:
         "archivedAt": row[13] or "",
         # 这张卡自己拥有的图片 —— 删卡片时只删这些。
         "ownImages": _loads_own_images(row[14] if len(row) > 14 else None),
+        # 指令的四模块池图 —— [{imageId, slotType}]，与批量画布参考图池
+        # 的固定槽位一致（fourView/person/mood/sellingPoint）。
+        "poolImages": _loads_pool_images(row[15] if len(row) > 15 else None),
     }
 
 
@@ -215,18 +218,62 @@ def _dump_own_images(ids):
     return json.dumps(clean)
 
 
+POOL_SLOT_TYPES = ("fourView", "person", "mood", "sellingPoint")
+
+
+def _loads_pool_images(raw):
+    """读出指令的四模块池图：[{imageId, slotType}]。坏数据回空列表。"""
+    if not raw:
+        return []
+    parsed = raw
+    if isinstance(raw, (list, tuple)):
+        parsed = raw
+    elif isinstance(raw, str):
+        try:
+            import json
+            parsed = json.loads(raw)
+        except (ValueError, TypeError):
+            return []
+    if not isinstance(parsed, list):
+        return []
+    out = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        slot_type = item.get("slotType")
+        try:
+            image_id = int(item.get("imageId"))
+        except (TypeError, ValueError):
+            continue
+        if slot_type not in POOL_SLOT_TYPES or image_id <= 0:
+            continue
+        out.append({"imageId": image_id, "slotType": slot_type})
+    return out
+
+
+def _dump_pool_images(items):
+    """把四模块池图存成 JSON；只留合法槽位与正整数 id。"""
+    import json
+    clean = _loads_pool_images(items or [])
+    return json.dumps(clean)
+
+
+def _pool_image_ids(items):
+    return [item["imageId"] for item in _loads_pool_images(items or [])]
+
+
 # The columns every read shares. The order has to match ``_row_to_dict``.
 _COLUMNS = (
     "id, content, title, category, favorite, pinned, cover_image_id, "
     "created_at, updated_at, ref1_image_id, ref2_image_id, gen_image_id, "
-    "archived, archived_at, own_images"
+    "archived, archived_at, own_images, pool_images"
 )
 
 # The SELECT behind every read. Same order as ``_COLUMNS``.
 _SELECT = (
     "SELECT id, content, title, category, favorite, pinned, cover_image_id, "
     "created_at, updated_at, ref1_image_id, ref2_image_id, gen_image_id, "
-    "archived, archived_at, own_images "
+    "archived, archived_at, own_images, pool_images "
     "FROM prompts"
 )
 
@@ -258,9 +305,12 @@ def list_prompts(db, favorite=None, category=None, limit=200,
     params.append(int(limit or 200))
     rows = db.conn.execute(sql, params).fetchall()
     # 一次查出所有还存在的图片 id，避免每行 4 次 SELECT。
+    pool_ids = []
+    for row in rows:
+        pool_ids.extend(_pool_image_ids(row[15] if len(row) > 15 else None))
     present = existing_image_ids(
         db,
-        [row[i] for row in rows for i in (6, 9, 10, 11) if len(row) > i],
+        [row[i] for row in rows for i in (6, 9, 10, 11) if len(row) > i] + pool_ids,
     )
     return [_row_to_dict(row, db, present) for row in rows]
 
@@ -312,7 +362,7 @@ def add_prompt(db, content: str, category: str = DEFAULT_CATEGORY,
                favorite: bool = False, pinned: bool = False,
                title: str = "", cover_image_id=None,
                ref1_image_id=None, ref2_image_id=None, gen_image_id=None,
-               own_images=None, force_create: bool = False):
+               own_images=None, force_create: bool = False, pool_images=None):
     """新增一条提示词。
 
     同一条内容不会重复入库 —— 再次提交只是把它挪到最前面（这与
@@ -362,14 +412,18 @@ def add_prompt(db, content: str, category: str = DEFAULT_CATEGORY,
         for image_id in own_images or []:
             if image_id not in merged_own:
                 merged_own.append(image_id)
+        # 池图：传了才覆盖（None=保持原样），新建/同标题更新时整表替换。
+        pool_value = (previous.get("poolImages") if pool_images is None
+                      else _loads_pool_images(pool_images))
         db.conn.execute(
             "UPDATE prompts SET content=?, category=?, favorite=?, pinned=?, "
             "cover_image_id=?, ref1_image_id=?, ref2_image_id=?, gen_image_id=?, "
-            "own_images=?, updated_at=? WHERE id=?",
+            "own_images=?, pool_images=?, updated_at=? WHERE id=?",
             (text, _normalize_category(category), 1 if favorite else 0,
              1 if pinned else 0, cover_image_id,
              ref1_image_id, ref2_image_id, gen_image_id,
              _dump_own_images(merged_own),
+             _dump_pool_images(pool_value),
              _now(), existing[0]),
         )
         db.conn.commit()
@@ -381,12 +435,13 @@ def add_prompt(db, content: str, category: str = DEFAULT_CATEGORY,
     db.conn.execute(
         "INSERT INTO prompts(id, content, title, category, favorite, pinned, "
         "cover_image_id, ref1_image_id, ref2_image_id, gen_image_id, "
-        "own_images, created_at, updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "own_images, pool_images, created_at, updated_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (prompt_id, text, name, _normalize_category(category),
          1 if favorite else 0, 1 if pinned else 0, cover_image_id,
          ref1_image_id, ref2_image_id, gen_image_id,
          _dump_own_images(own_images or []),
+         _dump_pool_images(pool_images),
          _now(), _now()),
     )
     db.conn.commit()
@@ -399,7 +454,7 @@ def add_prompt(db, content: str, category: str = DEFAULT_CATEGORY,
 def update_prompt(db, prompt_id: str, content=None, category=None,
                   title=None, favorite=None, cover_image_id=None,
                   ref1_image_id=None, ref2_image_id=None, gen_image_id=None,
-                  own_images=None):
+                  own_images=None, pool_images=None):
     """改内容 / 改分类 / 改标题 / 改收藏 / 换封面 / 换图。
 
     传 ``None`` 的字段保持原样；传 ``CLEAR`` 的字段被清空（图片字段
@@ -430,13 +485,19 @@ def update_prompt(db, prompt_id: str, content=None, category=None,
     ref1 = pick(ref1_image_id, record["ref1ImageId"])
     ref2 = pick(ref2_image_id, record["ref2ImageId"])
     gen = pick(gen_image_id, record["genImageId"])
+    if pool_images is None:
+        pool = record.get("poolImages") or []
+    elif pool_images is CLEAR:
+        pool = []
+    else:
+        pool = _loads_pool_images(pool_images)
     own = record.get("ownImages") or []
+    still_used = {cover, ref1, ref2, gen}
+    still_used.update(_pool_image_ids(pool))
     if own_images is not None:
         # 新的所有权 = 这次新上传的 + 旧的里**还挂在卡片上**的那些。
-        #
         # 被换掉的旧图不再挂在卡片上了 —— 它不该再算这张卡的（下次删
         # 卡片时它也该留下，而不是跟着卡片一起消失）。
-        still_used = {cover, ref1, ref2, gen}
         own = [image_id for image_id in own if image_id in still_used]
         for image_id in own_images:
             if image_id not in own:
@@ -447,14 +508,13 @@ def update_prompt(db, prompt_id: str, content=None, category=None,
         # pruning has to happen anyway. Without it a picture that was
         # taken out of the card stayed in its ownership list and was
         # deleted together with the card.
-        still_used = {cover, ref1, ref2, gen}
         own = [image_id for image_id in own if image_id in still_used]
     db.conn.execute(
         "UPDATE prompts SET content=?, title=?, category=?, favorite=?, "
         "cover_image_id=?, ref1_image_id=?, ref2_image_id=?, gen_image_id=?, "
-        "own_images=?, updated_at=? WHERE id=?",
+        "own_images=?, pool_images=?, updated_at=? WHERE id=?",
         (text, name, cat, 1 if fav else 0, cover, ref1, ref2, gen,
-         _dump_own_images(own), _now(), prompt_id),
+         _dump_own_images(own), _dump_pool_images(pool), _now(), prompt_id),
     )
     db.conn.commit()
     updated = get_prompt(db, prompt_id)
@@ -560,6 +620,16 @@ def _delete_orphan_cover(db, image_id) -> None:
         ).fetchone()
         if used and used[0]:
             return
+        # 四模块池图是 JSON 列 —— 还有指令引用它时也不能删。
+        try:
+            rows = db.conn.execute(
+                "SELECT pool_images FROM prompts WHERE pool_images IS NOT NULL AND pool_images != '[]'"
+            ).fetchall()
+        except Exception:
+            rows = []
+        for row in rows:
+            if image_id in _pool_image_ids(row[0] if row else None):
+                return
         db.delete_image(image_id, delete_file=True)
     except Exception:
         pass
@@ -585,6 +655,9 @@ def remove_prompt(db, prompt_id: str) -> None:
     for key in ("coverImageId", "ref1ImageId", "ref2ImageId", "genImageId"):
         image_id = record.get(key)
         if image_id and image_id in own:
+            _delete_orphan_cover(db, image_id)
+    for image_id in _pool_image_ids(record.get("poolImages")):
+        if image_id in own:
             _delete_orphan_cover(db, image_id)
     # 删掉的这条也要广播 —— 浏览器那份缓存里还留着它。
     _broadcast("remove", record)
